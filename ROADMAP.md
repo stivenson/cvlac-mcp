@@ -1,6 +1,6 @@
 # Roadmap
 
-Dónde está `cvlac-mcp` y qué falta. Actualizado: **2026-09-29**.
+Dónde está `cvlac-mcp` y qué falta. Actualizado: **2026-12-10**.
 
 ## Estado actual
 
@@ -26,8 +26,8 @@ Un recorrido de las **86 entradas** del menú de CvLAC (2026-09-16) encontró qu
 | Configuración personal fuera del código | ✅ |
 | Logging con redacción de secretos | ✅ |
 | Lectura de la ficha de detalle de un ítem | ✅ `read_cvlac_detail`, genérica |
-| Tests | ✅ 600 pruebas locales sin red, + suite e2e en vivo opt-in |
-| Producción bibliográfica, tesis, jurados y cinco familias técnicas | ✅ Implementada; 600 pruebas locales pasan; CRUD real verificado en artículos y altas/bajas de informes y consultorías |
+| Tests | ✅ 605 pruebas locales sin red, E2E Chromium en `dev`, smoke de instalación y suite CRUD real opt-in |
+| Producción bibliográfica, tesis, jurados y cinco familias técnicas | ✅ Implementada; CRUD real verificado en artículos y consultorías; CvLAC puede bloquear updates de informes técnicos categorizados |
 | Borrador de artículo desde DOI | ✅ `lookup_doi`, solo lectura contra Crossref |
 
 ## Limitaciones conocidas
@@ -42,17 +42,7 @@ Cosas que el diseño actual no puede hacer, no bugs pendientes.
 
 ## Siguiente
 
-Ordenado por relación valor/riesgo.
-
-### 1. Fichas antiguas con un tercer layout
-
-`extractDetailFields` cubre los dos layouts conocidos (etiqueta y valor en la misma fila; fila de etiquetas en `<b>` sobre fila de valores). Algunas fichas viejas —vistas en `cursos`— no marcan sus etiquetas con `<b>` y salen emparejadas mal (`Sitio web (URL)=DOI`). No afecta escrituras, solo la lectura de esos registros.
-
-### 2. `extractDetailFields` bajo `npm run dev`
-
-Declara funciones con nombre dentro de un `$$eval`, y esbuild —que usa `tsx`— las envuelve en un `__name` que no existe en la página. Revienta solo en modo dev: el `dist` que ejecuta el MCP y la suite e2e no está afectado. Arreglo: escribir esos callbacks sin funciones nombradas, como ya se hace en `portfolio.ts`.
-
-### 3. Segunda fase de productos y verificación e2e
+### Verificación en vivo de la segunda fase de productos
 
 La primera fase ya registra artículos, libros, capítulos, tesis, jurados y cinco familias técnicas.
 La segunda fase ya fue explorada en vivo: la ficha de cada producto abre ventanas para coautores,
@@ -61,9 +51,7 @@ estudiantes y elegir su tipo de participación. Los hallazgos y endpoints están
 `docs/cvlac-findings.md`. Los certificados de libros son cargas de archivos separadas del resto de la
 segunda fase y ya se adjuntan desde `update_section`.
 
-Siguiente implementación, en orden de riesgo:
-
-1. E2E real por tipo de producto: completar, leer la ficha, editar, verificar y limpiar.
+La suite CRUD real ya cubre altas, lectura, edición y limpieza de las secciones incluidas en `tests/e2e/live-crud.mjs`; confirma también que CvLAC rechaza editar campos bloqueados en informes técnicos categorizados. La E2E de `complete_product` para coautores, palabras clave, áreas, reconocimientos y estudiantes sigue pendiente por tipo de producto: requiere credenciales y escribe en una cuenta real de CvLAC.
 
 `complete_product` ya gestiona palabras clave, áreas, coautores y reconocimientos, además de estudiantes
 vinculados en tesis con su tipo de participación. Resuelve catálogos CvLAC, conserva el propietario,
@@ -131,6 +119,8 @@ El repo **ya está público**. Queda lo que sigue pendiente de todos modos.
 - [x] Cambiar el repo a público.
 
 ## Historial
+
+- **2026-12-10 (preparación 1.0.7)** — Actualizados MCP SDK y Zod con el lockfile completo; `npm audit --omit=dev` queda sin vulnerabilidades. El detalle ahora interpreta layouts antiguos y el aviso modal de campos bloqueados de CvLAC; la E2E verifica la respuesta concreta y conserva el registro anterior. Corregidas además selecciones ambiguas de institución y campos duplicados ocultos. Verificado con 605 pruebas, build, smoke y E2E CRUD real; `formacionComple` se omitió porque el catálogo de CvLAC no ofrecía un programa elegible.
 
 - **2026-09-29 (hardening de seguridad)** — Navegación autenticada limitada a HTTPS y al origen de
   CvLAC; `inspect_form` rechaza destinos externos, enlaces de acción y valores sensibles; `sync` queda

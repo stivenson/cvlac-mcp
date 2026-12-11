@@ -120,6 +120,46 @@ describe('extractDetailFields on a record laid out in caption rows', () => {
 
     expect(fields.map((f) => f.label)).not.toContain('País(*)');
   });
+
+  it('pairs plain-text caption rows from older record pages', async () => {
+    await page.setContent(`
+      <table>
+        <tr><td>Año</td><td>Mes</td><td>Sitio web (URL)</td><td>DOI</td></tr>
+        <tr><td>2020</td><td>Noviembre</td><td>https://example.org</td><td>10.1234/example</td></tr>
+      </table>`);
+    const byLabel = Object.fromEntries((await extractDetailFields(page)).map((f) => [f.label, f.value]));
+
+    expect(byLabel).toMatchObject({
+      Año: '2020',
+      Mes: 'Noviembre',
+      'Sitio web (URL)': 'https://example.org',
+      DOI: '10.1234/example',
+    });
+    expect(Object.values(byLabel)).not.toContain('DOI');
+  });
+
+  it('separates an inline label and value in the same cell', async () => {
+    await page.setContent('<table><tr><td>Municipio Cúcuta</td><td><b>País</b> Colombia</td></tr></table>');
+    const byLabel = Object.fromEntries((await extractDetailFields(page)).map((f) => [f.label, f.value]));
+
+    expect(byLabel).toMatchObject({ Municipio: 'Cúcuta', País: 'Colombia' });
+  });
+
+  it('keeps compound labels intact instead of splitting on a generic prefix', async () => {
+    await page.setContent(`
+      <table><tr>
+        <td>Nombre Comercial del producto</td><td>Producto de prueba</td>
+        <td>Título del artículo</td><td>Artículo de prueba</td>
+      </tr></table>`);
+    const byLabel = Object.fromEntries((await extractDetailFields(page)).map((f) => [f.label, f.value]));
+
+    expect(byLabel).toMatchObject({
+      'Nombre Comercial del producto': 'Producto de prueba',
+      'Título del artículo': 'Artículo de prueba',
+    });
+    expect(byLabel).not.toHaveProperty('Nombre');
+    expect(byLabel).not.toHaveProperty('Título');
+  });
 });
 
 describe('finding the Detalles link', () => {

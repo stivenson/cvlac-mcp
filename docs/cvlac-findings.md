@@ -132,7 +132,7 @@ No todas las fichas muestran lo que se editó, y eso limita qué se puede verifi
 | `proyectos` | **sin fechas**; sí tipo, título y resumen |
 | `formacion` | **sin fechas**; el período solo está en la lista (`all.do`) |
 
-La ficha de `formacion` además mete etiqueta y valor **en la misma celda** (`Municipio <NOMBRE>`), un tercer layout que `extractDetailFields` todavía no separa.
+La ficha de `formacion` además mete etiqueta y valor **en la misma celda** (`Municipio <NOMBRE>`). El extractor ahora admite este layout y etiquetas en texto plano de fichas antiguas, además de las etiquetas en negrita y los pares de la misma fila. La extracción toma un snapshot DOM y empareja en Node para funcionar igual en `dist` y bajo `tsx`/esbuild.
 
 ## Campos que no se pueden usar para verificar una escritura
 
@@ -404,6 +404,8 @@ Las tablas son **JMesa**: `<table class="table" id="<tableId>">`, 15 filas por p
 - producto tecnológico (radio `225` Gen clonado, `226` Base de datos de referencia, `227` Colección biológica, `229` Otro): `txt_nme_comercial`.
 - consultoría (radio `241`…`249`): fin (`nro_ano_fin`, `nro_mes_fin`), `nro_duracion`, `txt_contrato_reg`, `sgl_idioma`.
 - prototipo (radio `281` Industrial, `282` Servicios): la institución usa **otro** picker (`txt_search` + `sgl_inst`).
+
+En la ficha de un informe técnico categorizado, CvLAC puede rechazar la edición de campos como `nro_paginas` con un aviso de que ciertos datos ya no son modificables. `update_section` debe reportar el rechazo y conservar el valor anterior; la E2E real cubre esta respuesta para no confundir el rechazo de CvLAC con un guardado exitoso.
 
 ### Catálogos (popups)
 

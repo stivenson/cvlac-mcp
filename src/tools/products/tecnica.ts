@@ -75,7 +75,12 @@ export async function fillTecnica(kind: TecnicaKind, page: Page, item: Technical
   }
   for (const { key, field } of kind.extras) {
     const value = item[key];
-    if (typeof value === 'string' && value) await tryField(report, field, () => page.fill(`input[name="${field}"]`, value));
+    if (typeof value === 'string' && value) {
+      // Edit forms can contain a hidden duplicate before the visible control.
+      // Filling by name alone selects that stale value and makes the update
+      // appear rejected or unchanged.
+      await tryField(report, field, () => page.fill(`input:not([type="hidden"])[name="${field}"]`, value));
+    }
   }
   await tryField(report, 'tpo_prod_tiene', () => page.check('input[name="tpo_prod_tiene"][value="N"]'));
   const ciudad = item.ciudad ?? defaults.municipio?.nombre;

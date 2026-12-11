@@ -106,6 +106,17 @@ describe('readFormErrors', () => {
     expect(await readFormErrors(page)).toContain('Falta la institución');
   });
 
+  it('captures CvLAC’s modal warning when a categorized product has locked fields', async () => {
+    await page.setContent(`
+      <div role="dialog">
+        Los campos vacíos podrán ser actualizados, una vez se ingrese un valor en dichos campos,
+        éstos no podrán ser modificados si el producto ya tiene categoría y el campo hace parte
+        del listado de datos no modificables.
+      </div>
+    `);
+    expect((await readFormErrors(page)).join(' ')).toContain('datos no modificables');
+  });
+
   it('does not repeat the same message twice', async () => {
     await page.setContent(
       '<div class="error"><span class="error">Campo obligatorio</span></div>'

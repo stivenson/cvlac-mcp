@@ -39,6 +39,9 @@ jobs:
 
       - run: npm test
 
+      # Exercises Playwright callbacks after esbuild/tsx transforms them.
+      - run: npm run test:e2e:dev
+
       - name: smoke
         run: node scripts/smoke.mjs --browser
 
