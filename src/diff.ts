@@ -7,6 +7,7 @@ import type {
   SimilarCandidate,
   MatchType,
   CvLACSectionName,
+  CvLACDetailField,
 } from './types.js';
 
 /** Normalize a string for fuzzy matching: lowercase, remove diacritics, collapse spaces */
@@ -138,12 +139,70 @@ function firstYear(s: string | undefined): string {
   return s?.match(/\d{4}/)?.[0] ?? '';
 }
 
+export type ComparableDetailFields = Partial<
+  Record<'proyectos' | 'software' | 'eventos', Record<string, CvLACDetailField[]>>
+>;
+
+function detailValue(fields: CvLACDetailField[] | undefined, ...labels: string[]): string | undefined {
+  if (!fields) return undefined;
+  const wanted = new Set(labels.map(normalize));
+  return fields.find((field) => wanted.has(normalize(field.label)))?.value;
+}
+
+function differsWhenReadable(expected: string | undefined, actual: string | undefined): boolean {
+  return Boolean(expected?.trim() && actual?.trim() && normalize(expected) !== normalize(actual));
+}
+
+function differsExactTrimmed(expected: string | undefined, actual: string | undefined): boolean {
+  return Boolean(expected?.trim() && actual?.trim() && expected.trim() !== actual.trim());
+}
+
+function monthKey(value: string | undefined): string | undefined {
+  if (!value?.trim()) return undefined;
+  const month = normalize(value).replace(/\.$/, '');
+  const numeric = Number(month);
+  if (Number.isInteger(numeric) && numeric >= 1 && numeric <= 12) return String(numeric);
+  const names = [
+    'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+    'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
+  ];
+  const index = names.findIndex((name) => name === month || name.startsWith(month));
+  return index < 0 ? month : String(index + 1);
+}
+
+function differsMonth(expected: string | undefined, actual: string | undefined): boolean {
+  const a = monthKey(expected);
+  const b = monthKey(actual);
+  return Boolean(a && b && a !== b);
+}
+
+function differsSoftwareType(code: string | undefined, category: string | undefined): boolean {
+  if (!code || !category?.trim()) return false;
+  const actualCode = ({
+    computacional: '211',
+    multimedia: '212',
+    otra: '219',
+    otro: '219',
+  } as Record<string, string>)[normalize(category)];
+  return actualCode !== undefined && actualCode !== code;
+}
+
+function differsProjectType(code: string | undefined, category: string | undefined): boolean {
+  if (!code || !category?.trim()) return false;
+  const actualCode = ({
+    'investigacion y desarrollo': 'ID',
+    'extension y responsabilidad social': 'EX',
+  } as Record<string, string>)[normalize(category)];
+  return actualCode !== undefined && actualCode !== code;
+}
+
 /**
  * Compares a portfolio item against every CvLAC entry in one section.
  *
  * `differs` decides whether a matched pair needs an update; it only runs on
  * 'exact'/'same' matches, and only when the CvLAC extractor exposes a comparable
- * field. Sections whose list view shows nothing but a name never yield updates.
+ * field. A value that is not exposed in either the section list or its detail
+ * page never yields an update.
  */
 function classifySection<P, C>(
   section: CvLACSectionName,
@@ -164,7 +223,23 @@ function classifySection<P, C>(
   for (const p of portfolioItems) {
     const base = { section, label: labelOf(p), data: p } as const;
 
-    const sameEntry = cvlacItems.find((c) => isSame(p, c));
+    const sameEntries = cvlacItems.filter((c) => isSame(p, c));
+    if (sameEntries.length > 1) {
+      out.similar.push({
+        ...base,
+        action: 'add',
+        candidates: sameEntries.map((candidate) => {
+          const matchType = classifyMatch(matchNameOf(p), cvlacNameOf(candidate));
+          return {
+            label: cvlacNameOf(candidate),
+            matchType: matchType === 'none' ? 'same' : matchType,
+          };
+        }),
+      });
+      continue;
+    }
+
+    const sameEntry = sameEntries[0];
     if (sameEntry) {
       const item: DiffItem = {
         ...base,
@@ -193,7 +268,11 @@ function classifySection<P, C>(
   }
 }
 
-export function computeDiff(portfolio: PortfolioData, cvlac: CvLACData): DiffResult {
+export function computeDiff(
+  portfolio: PortfolioData,
+  cvlac: CvLACData,
+  detailFields: ComparableDetailFields = {}
+): DiffResult {
   const out = {
     missing: [] as DiffItem[],
     toUpdate: [] as DiffItem[],
@@ -273,7 +352,6 @@ export function computeDiff(portfolio: PortfolioData, cvlac: CvLACData): DiffRes
   );
 
   // ── Eventos científicos ──────────────────────────────────────────────────
-  // The list view carries only the name, so these can be added but never updated.
   classifySection(
     'eventos',
     portfolio.eventos,
@@ -282,7 +360,15 @@ export function computeDiff(portfolio: PortfolioData, cvlac: CvLACData): DiffRes
     (e) => e.name,
     (c) => c.name,
     (p, c) => nameMatches(c.name, p.name),
-    () => false,
+    (p, c) => {
+      const fields = detailFields.eventos?.[normalize(c.name)];
+      return Boolean(
+        (p.startDate && c.startDate && normalize(p.startDate) !== normalize(c.startDate)) ||
+        differsWhenReadable(p.lugar, detailValue(fields, 'Lugar del evento', 'Lugar')) ||
+        differsWhenReadable(p.ciudad, detailValue(fields, 'Municipio', 'Ciudad', 'Ciudad del evento')) ||
+        differsWhenReadable(p.resumen, detailValue(fields, 'Resumen', 'Resumen del evento'))
+      );
+    },
     out
   );
 
@@ -295,7 +381,15 @@ export function computeDiff(portfolio: PortfolioData, cvlac: CvLACData): DiffRes
     (s) => s.name,
     (c) => c.name,
     (p, c) => nameMatches(c.name, p.name),
-    () => false,
+    (p, c) => {
+      const fields = detailFields.software?.[normalize(c.name)];
+      return Boolean(
+        (p.year && c.year && p.year !== c.year) ||
+        differsSoftwareType(p.tipoSoftware, c.category) ||
+        differsMonth(p.month, detailValue(fields, 'Mes')) ||
+        differsExactTrimmed(p.url, detailValue(fields, 'Sitio web (URL)', 'URL'))
+      );
+    },
     out
   );
 
@@ -308,7 +402,14 @@ export function computeDiff(portfolio: PortfolioData, cvlac: CvLACData): DiffRes
     (p) => p.title,
     (c) => c.title,
     (p, c) => nameMatches(c.title, p.title),
-    () => false,
+    (p, c) => {
+      const fields = detailFields.proyectos?.[normalize(c.title)];
+      return Boolean(
+        (p.startYear && c.startYear && p.startYear !== c.startYear) ||
+        differsProjectType(p.tipoProyecto, c.category) ||
+        differsWhenReadable(p.description, detailValue(fields, 'Resumen', 'Resumen del proyecto'))
+      );
+    },
     out
   );
 

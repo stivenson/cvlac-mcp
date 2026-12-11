@@ -40,7 +40,7 @@ src/
 ├── env.ts                    # Ubicación y lectura del .env (UTF-8/UTF-16/latin1) + mensaje de credenciales
 ├── server.ts                 # Registra las tools MCP con registerTool (valida data con schemas zod)
 ├── types.ts                  # Interfaces Portfolio*, CvLAC*, Diff*, Update*
-├── schemas.ts                # Un schema zod por sección + portfolioExtraSchema
+├── schemas.ts                # Schemas zod por sección + portfolioExtraSchema + normalizedPortfolioSchema
 ├── config.ts                 # Carga cvlac.config.json (defaults personales)
 ├── logger.ts                 # Log a stderr con niveles y redacción de secretos
 ├── diff.ts                   # classifyMatch() + computeDiff() (4 buckets)
@@ -53,7 +53,7 @@ src/
 │   ├── form-kit.ts pickers.ts products/ crossref.ts
 │   ├── sync.ts  screenshot.ts
 └── extractors/
-    ├── portfolio.ts          # Parsea el bundle React del portafolio (regex) + portfolio-extra.json
+    ├── portfolio.ts          # Renderiza el portafolio web configurado + portfolio-extra.json
     └── cvlac/
         rows.ts               # readRows/mapRows compartidos por todos los extractores
         formacion / experiencia / cursos / reconocimientos / proyectos / software / eventos
@@ -73,6 +73,14 @@ Flujo de datos: `index.ts` → `server.ts` (router) → `tools/*` → `browser/s
 
 `idiomas` y `lineas` se leen y escriben, pero no se diffean: el portafolio no tiene de dónde compararlas.
 
+`diff` y `sync` aceptan el argumento opcional `portfolio` para recibir datos normalizados directamente,
+sin leer `PORTFOLIO_URL`. El contrato runtime es `normalizedPortfolioSchema`; su JSON Schema publicado
+está en `docs/normalized-portfolio.schema.json`; regénéralo con `npm run schema:portfolio` cuando cambie
+el validador. Las secciones omitidas se normalizan como listas vacías. `sync` mantiene `dry_run=true`
+por defecto y limita la escritura a `sections` si se especifican.
+El cliente prepara el JSON (por ejemplo, desde PDF, ORCID o texto dictado); el servidor valida los
+registros con los mismos schemas que se usan antes de escribir en CvLAC.
+
 Las secciones de producción tampoco entran al diff del portafolio. Se gestionan con `read_cvlac` y
 `update_section`. Revista, libro, editorial, programa, área e institución se resuelven por catálogo;
 si hay varias opciones, la respuesta trae `choices` y se repite con el campo correspondiente terminado
@@ -83,6 +91,12 @@ existentes; en tesis también vincula estudiantes con `TUT`, `ASE`, `COT` u `ORI
 `certificateCLCDO` y `certificateCLRI` como rutas locales a PDFs de máximo 2 MiB en `update_section`.
 La operación reemplaza la lista completa, exige `confirm_delete` si retira valores y
 admite `dry_run` para previsualizar; el propietario se conserva en coautores y tesis.
+
+La suite E2E de escritura también cubre libros y capítulos temporales. Los libros pasaron en vivo para
+palabras clave, áreas y coautores; la ficha no ofrece reconocimientos. El alta de capítulo aún recibe
+un error genérico de aplicación desde CvLAC, aunque el libro temporal se limpia. La tabla de libros usa
+DataTables con una columna de índice no encabezada, y el picker de capítulo usa `cod_libro_otro` para
+libros propios.
 
 `lookup_doi` es de solo lectura: consulta `api.crossref.org` y devuelve un borrador de `ArticleInput`
 para revisar antes de pasarlo a `update_section`.
@@ -116,9 +130,9 @@ opciones seleccionadas en vez de confiar en el `forma_onsubmit()` de la página.
 - **Listas (`all.do`):** filas `tr.odd`/`tr.even`; el selector aísla bien los datos (el menú usa `<li>`). Índices de columna verificados por sección (ver findings). En `reconocimientos` `cells[2]` es el **año**, no descripción.
 - **Cursos = `EnProdCurso/all.do?__tipo=2B`** (no `EnFormacionComple`): ahí viven los cursos que lista un portafolio (plataformas en línea, talleres). `formacionComple` define otra sección distinta y queda sin usar a propósito.
 - **`portfolio.ts` es frágil:** parsea el bundle JS con regex y el hash del bundle cambia en cada deploy (se descubre desde el HTML). Las secciones `projects`, `software` y `eventos` **NO** se parsean del bundle (requieren metadatos que solo existen en CvLAC): vienen de `data/portfolio-extra.json`, validado con zod. Para agregar un proyecto nuevo se edita ese JSON, no el código.
-- **`read-cvlac-detail.ts`:** las listas `all.do` solo muestran dos o tres columnas, así que es lo único que permite verificar lo que una escritura guardó de verdad. Encuentra la fila por etiqueta con el mismo `findRowActionHref` que usan `update`/`delete` (link *Detalles*). Admite etiqueta/valor en la misma fila, fila de etiquetas seguida por valores y etiqueta/valor en una celda (por ejemplo, `Municipio <NOMBRE>`); también reconoce etiquetas sin `<b>` en fichas antiguas. La extracción en navegador solo toma un snapshot DOM serializable y empareja en Node, para que `tsx`/esbuild no inyecte `__name` en callbacks serializados por Playwright. Si no logra emparejar nada devuelve el texto de la página en vez de un objeto vacío. `SECTION_LIST` (en `navigation.ts`) es la fuente única de `listUrl` + `matchCellIndex`; `update-section.ts` la consume con spread, así que las dos no pueden discrepar sobre qué columna lleva el nombre.
+- **`read-cvlac-detail.ts`:** las listas `all.do` muestran algunos datos, pero las fichas permiten verificar lo que una escritura guardó. La lectura por lote recorre la lista paginada una vez, rechaza etiquetas ambiguas y abre solo las fichas solicitadas. Admite etiqueta/valor en la misma fila, fila de etiquetas seguida por valores y etiqueta/valor en una celda (por ejemplo, `Municipio <NOMBRE>`); también reconoce etiquetas sin `<b>` en fichas antiguas. La extracción en navegador solo toma un snapshot DOM serializable y empareja en Node, para que `tsx`/esbuild no inyecte `__name` en callbacks serializados por Playwright. `SECTION_LIST` (en `navigation.ts`) es la fuente única de `listUrl` + `matchCellIndex`.
 - **`update-section.ts`:** despacha por `action` → `add` (create.do), `update` (sigue el link *Editar* → edit.do, mismos campos que create) y `delete` (sigue *Eliminar* → `confirm.do` → link *Borrar* → `delete.do`). Cada sección tiene un `fill(page, data)` reutilizable (create y edit comparten campos) en el registro `SECTIONS`. Los formularios postean a `insert.do` con submit `value="Guardar"`. Campos `readonly` (institución, fechas `dta_*String`, municipio con id dinámico `_loc_NNNNN`) se setean por JS (`forceSetReadonly*` / `setInstitucion*`); la institución se busca vía API JSON `/cvlac/json/EnInstitucion/buscar.do` que responde en **latin1**. Códigos enum por sección viven en `types.ts` (tipoProyecto, tipoSoftware, tipoEvento — Congreso=`CG`, ámbito, rol, DANE municipio). En proyectos: participación = `tpo_participacion_proy` (IP/CI/AS/EP/EM/ED), financiación = `tpo_fuente_finan`/`tpo_amb_finan`/`tpo_rol`.
-- **`diff.ts`:** `classifyMatch()` devuelve `exact` / `same` / `similar` / `none`; normaliza (lowercase + sin diacríticos), ignora sufijos `(...)` y ` - ...`, y mide solapamiento de tokens para los parecidos. `computeDiff()` devuelve cuatro grupos: `missing`, `toUpdate` (mismo ítem, año distinto), `similar` (parecidos — **nunca se aplican solos**) y `upToDate`. Las secciones cuya lista solo muestra el nombre (proyectos, software, eventos) nunca generan `toUpdate`. La **experiencia está excluida del diff** a propósito (nombres de empresa divergen del portafolio y el rol no está en la lista).
+- **`diff.ts`:** `classifyMatch()` devuelve `exact` / `same` / `similar` / `none`; normaliza (lowercase + sin diacríticos), ignora sufijos `(...)` y ` - ...`, y mide solapamiento de tokens para los parecidos. `computeDiff()` devuelve cuatro grupos: `missing`, `toUpdate`, `similar` (parecidos — **nunca se aplican solos**) y `upToDate`. Proyectos compara año de inicio, categorías reconocidas y resumen de la ficha; software compara año/categoría y, si vienen en la fuente, mes/URL de la ficha; eventos compara fecha de inicio y, si vienen en la fuente, lugar/ciudad/resumen de la ficha. Si un dato no es visible o no se pudo leer, no provoca un `update`. Las coincidencias exactas duplicadas se dejan en `similar` para decisión humana. La **experiencia está excluida del diff** a propósito (nombres de empresa divergen del portafolio y el rol no está en la lista).
 - **Duplicados:** CvLAC no valida duplicados y borrarlos a mano es tedioso. Por eso `update_section` con `action:"add"` primero revisa la lista y, si encuentra algo igual o parecido, **no escribe**: devuelve `status:"needs_confirmation"` con los candidatos. Solo `confirm_duplicate:true` fuerza la creación. `sync` nunca lo pasa en `true`.
 - **Errores de formulario:** los fillers no silencian fallos. Cada campo pasa por `tryField`, que acumula `warnings` (devueltos también cuando la escritura fue exitosa). Si el submit rebota al formulario, `readFormErrors()` extrae los mensajes del servidor y los incluye en `message`. Ese extractor **ignora cualquier bloque hecho de links** (el footer de CvLAC es blanco sobre oscuro y se colaba como si fuera un error) y solo acepta rojos explícitos.
 - **Veredicto de una escritura (`write-verdict.ts`):** rebotar al formulario **no** significa rechazo — una corrida en vivo guardó bien una experiencia y volvió al edit form sin decir nada. `classifySubmit()` devuelve `saved` (redirigió), `rejected` (hay mensaje del servidor) o `unverified` (volvió al form callado, **o aterrizó en la página "Server Unavailable" de MinCiencias** — irse del formulario no es haber guardado si lo que llegó no es CvLAC). En `add`, un aterrizaje en esa página se resuelve preguntándole a la lista si la fila existe. En `unverified`, `update` recarga el edit form y decide con `verificationVerdict()`, que tiene **tres** salidas: `confirmed` → `ok`, `contradicted` → `failed`, y `unreadable` → **`status:"unverified"`** (se envió y CvLAC no dejó releer: ni confirmar ni desmentir). Un formulario vacío no desmiente nada — tratarlo como desmentido reportó como fallidas dos escrituras que CvLAC sí había guardado. La comparación **excluye los campos de display de los pickers** (`cod_municipio_text`, `txt_nme_institucion`, `txt_nme_programa_acad`, `nme_inst`): CvLAC los re-renderiza a su manera — un municipio enviado como `"Colombia - <DEPARTAMENTO> - <MUNICIPIO>"` vuelve como `"<MUNICIPIO>"` — y lo que guarda de verdad es el código oculto que va al lado, que sí compara exacto. Comparar los rótulos reportó como fallidos tres updates que sí se guardaron. El mensaje de `failed` **nombra los campos** que discreparon. La comparación usa `storedMatchesSubmitted()` **solo los campos que el filler cambió** (`changedFields()`, snapshot antes y después del `fill`), porque CvLAC reescribe valores que sí aceptó. Cuesta una petición extra y solo en el caso ambiguo.

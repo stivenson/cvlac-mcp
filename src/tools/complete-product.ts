@@ -152,6 +152,25 @@ export function parseStudentResponse(payload: unknown): StudentState {
   return { types, students };
 }
 
+/**
+ * Match a searched name when CvLAC returns the same words plus additional
+ * registered names. Word order may differ; every requested token and its
+ * multiplicity must still be present, and callers must require a unique hit.
+ */
+export function matchesPersonName(query: string, candidate: string): boolean {
+  const wanted = normStr(query).split(/\s+/).filter(Boolean);
+  const available = normStr(candidate).split(/\s+/).filter(Boolean);
+  if (!wanted.length) return false;
+  const remaining = new Map<string, number>();
+  for (const token of available) remaining.set(token, (remaining.get(token) ?? 0) + 1);
+  for (const token of wanted) {
+    const count = remaining.get(token) ?? 0;
+    if (!count) return false;
+    remaining.set(token, count - 1);
+  }
+  return true;
+}
+
 /** Reads both the product's current keywords and the user's reusable catalogue. */
 export async function readKeywordState(page: Page): Promise<KeywordState> {
   return page.evaluate(() => {
@@ -319,7 +338,12 @@ async function setCoauthorList(page: Page, coauthorUrl: string, desired: PersonV
     });
   }, desired);
   await submitAndWait(page, 'form[name="reProductoRecursoHumOtroUpdateForm"] input[type="button"]');
-  await navigate(page, coauthorUrl);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await navigate(page, coauthorUrl);
+    const stored = await readCoauthorState(page);
+    if (sameOrderedCodes(stored, desired) || attempt === 4) return stored;
+    await page.waitForTimeout(1000);
+  }
   return readCoauthorState(page);
 }
 
@@ -433,13 +457,7 @@ async function readStudentState(page: Page, studentUrl: string): Promise<Student
   const apiUrl = `${BASE_URL}/cvlac/json/ReProductoRecursoHumano/buscar.do?cod_producto=${encodeURIComponent(productId)}&cod_tipo_producto=${encodeURIComponent(productType)}`;
   const response = await page.evaluate(async (url) => {
     const res = await fetch(url, { credentials: 'include' });
-    const text = new TextDecoder('latin1').decode(await res.arrayBuffer());
-    let body: unknown = null;
-    try {
-      body = JSON.parse(text);
-    } catch {
-      body = null;
-    }
+    const body: unknown = await res.json().catch(() => null);
     return { ok: res.ok, status: res.status, body };
   }, apiUrl);
   if (!response.ok || !response.body) throw new Error(`CvLAC no devolvió las personas vinculadas (${response.status})`);
@@ -450,12 +468,7 @@ async function searchPeople(page: Page, name: string): Promise<PersonValue[]> {
   const url = `${BASE_URL}/cvlac/json/EnRecursoHumano/buscar.do?identificacion=&nombres=${encodeURIComponent(name)}`;
   const response = await page.evaluate(async (fetchUrl) => {
     const res = await fetch(fetchUrl, { credentials: 'include' });
-    const text = new TextDecoder('latin1').decode(await res.arrayBuffer());
-    try {
-      return { ok: res.ok, status: res.status, body: JSON.parse(text) as unknown };
-    } catch {
-      return { ok: res.ok, status: res.status, body: null };
-    }
+    return { ok: res.ok, status: res.status, body: await res.json().catch(() => null) as unknown };
   }, url);
   if (!response.ok || !Array.isArray(response.body)) return [];
   return response.body
@@ -502,10 +515,14 @@ async function resolveStudents(
       const candidates = await searchPeople(page, name);
       const exact = candidates.filter((candidate) => normStr(candidate.name) === normStr(name));
       if (exact.length === 1) person = exact[0];
-      else if (exact.length > 1 || candidates.length > 1) {
-        const options = (exact.length ? exact : candidates).slice(0, 10);
-        choices.push({ field: 'estudiante', value: name, options: options.map((candidate) => ({ id: candidate.code, label: candidate.name })) });
-        continue;
+      else {
+        const tokenMatches = candidates.filter((candidate) => matchesPersonName(name, candidate.name));
+        if (tokenMatches.length === 1) person = tokenMatches[0];
+        else if (exact.length > 1 || tokenMatches.length > 1 || candidates.length > 1) {
+          const options = (exact.length ? exact : tokenMatches.length ? tokenMatches : candidates).slice(0, 10);
+          choices.push({ field: 'estudiante', value: name, options: options.map((candidate) => ({ id: candidate.code, label: candidate.name })) });
+          continue;
+        }
       }
     }
     if (!person) {

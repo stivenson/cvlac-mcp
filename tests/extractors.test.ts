@@ -11,6 +11,7 @@ import { extractReconocimientosFromPage } from '../src/extractors/cvlac/reconoci
 import { extractProyectosFromPage } from '../src/extractors/cvlac/proyectos.js';
 import { extractSoftwareFromPage } from '../src/extractors/cvlac/software.js';
 import { extractEventosFromPage } from '../src/extractors/cvlac/eventos.js';
+import { readRowsByHeader, titleOf } from '../src/extractors/cvlac/productos.js';
 import { readRows, extractList } from '../src/extractors/cvlac/rows.js';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'cvlac');
@@ -86,6 +87,36 @@ describe('extractExperienciaFromPage', () => {
   });
 });
 
+describe('product list title mapping', () => {
+  it('recognizes CvLAC thesis column "Trabajo/tutoría dirigida"', async () => {
+    await page.setContent(`
+      <table class="table">
+        <thead><tr><th>Trabajo/tutoría dirigida</th><th>Tipo de producto</th><th>Año</th><th>Detalles</th><th>Editar</th><th>Eliminar</th></tr></thead>
+        <tbody><tr class="odd"><td>Tesis ficticia de prueba</td><td>Trabajo de grado</td><td>2024</td><td>Detalles</td><td>Editar</td><td>Eliminar</td></tr></tbody>
+      </table>`);
+
+    const rows = await readRowsByHeader(page);
+    expect(rows).toHaveLength(1);
+    expect(titleOf(rows[0])).toBe('Tesis ficticia de prueba');
+  });
+
+  it('reads books from CvLAC DataTables without row classes and skips the generated index', async () => {
+    await page.setContent(`
+      <table class="dataTables dataTable">
+        <thead><tr><th>Título del libro</th><th>Año</th><th>Categoría</th><th>Detalles</th><th>Editar</th><th>Eliminar</th></tr></thead>
+        <tbody><tr><td>1</td><td>Libro ficticio de prueba</td><td>2024</td><td>Editorial internacional</td><td>Detalles</td><td>Editar</td><td>Eliminar</td></tr></tbody>
+      </table>
+    `);
+    const rows = await readRowsByHeader(page);
+    expect(rows).toEqual([{
+      'titulo del libro': 'Libro ficticio de prueba',
+      ano: '2024',
+      categoria: 'Editorial internacional',
+    }]);
+    expect(titleOf(rows[0])).toBe('Libro ficticio de prueba');
+  });
+});
+
 describe('extractCursosFromPage', () => {
   it('reads name and year', async () => {
     await load('cursos');
@@ -106,31 +137,31 @@ describe('extractReconocimientosFromPage', () => {
   });
 });
 
-describe('name-only extractors', () => {
-  it('extractProyectosFromPage reads titles', async () => {
+describe('project, software and event list extractors', () => {
+  it('extractProyectosFromPage reads the fields shown in the list', async () => {
     await load('proyectos');
     const items = await extractProyectosFromPage(page);
-    expect(items.map((i) => i.title)).toEqual([
-      'Plataforma de Analítica Regional',
-      'Sistema de Monitoreo Ambiental',
+    expect(items).toEqual([
+      { title: 'Plataforma de Analítica Regional', startYear: '2023', category: 'Investigación y desarrollo' },
+      { title: 'Sistema de Monitoreo Ambiental', startYear: '2021', category: 'Extensión y responsabilidad social' },
     ]);
   });
 
-  it('extractSoftwareFromPage reads names', async () => {
+  it('extractSoftwareFromPage reads the fields shown in the list', async () => {
     await load('software');
     const items = await extractSoftwareFromPage(page);
-    expect(items.map((i) => i.name)).toEqual([
-      'Biblioteca de Componentes Accesibles',
-      'Simulador de Rutas Urbanas',
+    expect(items).toEqual([
+      { name: 'Biblioteca de Componentes Accesibles', year: '2024', category: 'Computacional' },
+      { name: 'Simulador de Rutas Urbanas', year: '2022', category: 'Multimedia' },
     ]);
   });
 
-  it('extractEventosFromPage reads names', async () => {
+  it('extractEventosFromPage reads names and start dates', async () => {
     await load('eventos');
     const items = await extractEventosFromPage(page);
-    expect(items.map((i) => i.name)).toEqual([
-      'Congreso Nacional de Ingeniería',
-      'Simposio de Biología Andina',
+    expect(items).toEqual([
+      { name: 'Congreso Nacional de Ingeniería', startDate: '10/05/2024' },
+      { name: 'Simposio de Biología Andina', startDate: '02/09/2022' },
     ]);
   });
 });

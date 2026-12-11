@@ -1,8 +1,9 @@
 import type { Page } from 'playwright';
-import { session } from '../browser/session.js';
+import { isLoginPage, session } from '../browser/session.js';
 import { toCvLacUrl, SECTION_LIST } from '../browser/navigation.js';
 import { navigate } from '../browser/navigate.js';
-import { lookupRow } from './update-section.js';
+import { collectListPages } from '../browser/jmesa.js';
+import { normalizeLabel, pickRow } from './row-match.js';
 import { createLogger } from '../logger.js';
 import type { CvLACSectionName, CvLACDetail, CvLACDetailField } from '../types.js';
 
@@ -18,18 +19,25 @@ interface DetailCellSnapshot {
 }
 
 type DetailTableSnapshot = DetailCellSnapshot[][][];
+type DetailComparisonSection = 'proyectos' | 'software' | 'eventos';
+
+interface DetailLinkRow {
+  label: string;
+  href: string | null;
+}
 
 const DETAIL_LABELS = new Set(
   [
     'año', 'año(*)', 'mes', 'municipio', 'ciudad', 'país(*)', 'sitio web (url)', 'doi', 'ámbito',
-    'nombre', 'nombre del producto', 'tipo de producto', 'tipo de software', 'tipo de evento',
+    'nombre', 'nombre del producto', 'tipo de producto', 'tipo de software', 'tipo de evento', 'tipo de proyecto',
     'participación de los autores', 'duración(semanas)', 'disponibilidad', 'fecha inicio',
     'fecha fin', 'institución', 'editorial', 'isbn', 'issn', 'volumen', 'fascículo',
     'idioma', 'lugar', 'resumen', 'descripción', 'título', 'título del proyecto',
     'nombre del libro', 'nombre del software', 'nombre comercial del producto',
     'nombre del reconocimiento', 'nombre del informe', 'nombre de la consultoría',
     'título del artículo', 'institución que otorgó el reconocimiento',
-    'institución en la cual prestó el servicio',
+    'institución en la cual prestó el servicio', 'lugar del evento', 'resumen del evento',
+    'resumen del proyecto', 'ciudad del evento',
   ].map((label) => label.toLowerCase())
 );
 
@@ -93,7 +101,8 @@ export function parseDetailTables(tables: DetailTableSnapshot): CvLACDetailField
     for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
       const cells = rows[rowIndex];
       const inline = cells.map(inlineDetail);
-      if (inline.some(Boolean)) {
+      const hasSeparateCaption = cells.some((cell, index) => isDetailCaption(cell) && !inline[index]);
+      if (inline.some(Boolean) && !hasSeparateCaption) {
         for (const pair of inline) if (pair) add(pair.label, pair.value);
         continue;
       }
@@ -176,61 +185,117 @@ async function readDetailText(page: Page): Promise<string> {
   return text.slice(0, 4000);
 }
 
-export async function readCvlacDetailTool(
-  section: CvLACSectionName,
-  label: string
-): Promise<CvLACDetail> {
-  const cfg = SECTION_LIST[section];
-  if (!cfg) {
-    return { section, label, found: false, fields: [], message: `Section "${section}" not supported` };
+function detailKey(value: string): string {
+  return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+async function readDetailLinkRows(page: Page, matchCellIndex: number): Promise<DetailLinkRow[]> {
+  return page.evaluate((cellIndex) => Array.from(document.querySelectorAll('tr.odd, tr.even'))
+    .map((row) => {
+      const cells = row.querySelectorAll('td');
+      const label = (cells[cellIndex]?.textContent ?? '').replace(/\s+/g, ' ').trim();
+      const details = Array.from(row.querySelectorAll('a')).find((link) =>
+        (link.textContent ?? '').replace(/\s+/g, ' ').trim().toLowerCase().includes('detalles')
+      );
+      return { label, href: details?.getAttribute('href') ?? null };
+    })
+    .filter((row) => row.label.length > 0), matchCellIndex);
+}
+
+/**
+ * Reads several matched record pages after walking a section list once.
+ * Diff only asks for exact-name matches, so ambiguous row labels are omitted
+ * instead of risking comparison against a neighbour.
+ */
+export async function readCvlacDetailsForDiff(
+  section: DetailComparisonSection,
+  labels: string[]
+): Promise<Record<string, CvLACDetailField[]>> {
+  const result: Record<string, CvLACDetailField[]> = {};
+  for (const detail of Object.values(await readCvlacDetailsTool(section, labels))) {
+    if (detail.found && detail.fields.length > 0) result[detailKey(detail.label)] = detail.fields;
   }
+  return result;
+}
+
+async function navigateWithRelogin(pageRef: { page: Page }, url: string): Promise<void> {
+  await navigate(pageRef.page, url);
+  if (!(await isLoginPage(pageRef.page))) return;
+
+  await pageRef.page.close();
+  await session.login(true);
+  pageRef.page = await session.getPage();
+  await navigate(pageRef.page, url);
+  if (await isLoginPage(pageRef.page)) throw new Error('CvLAC volvió a mostrar el login después de reautenticar.');
+}
+
+/** Reads several record pages after one complete, paginated section-list walk. */
+export async function readCvlacDetailsTool(
+  section: CvLACSectionName,
+  labels: string[]
+): Promise<Record<string, CvLACDetail>> {
+  const results: Record<string, CvLACDetail> = {};
+  const cfg = SECTION_LIST[section];
+  if (!cfg) return results;
+
+  const wanted = [...new Map(labels.map((label) => [detailKey(label), label.trim()])).values()].filter(Boolean);
+  if (wanted.length === 0) return results;
 
   await session.login();
   const pageRef = { page: await session.getPage() };
   try {
-    // Reads every page of the list, not just the one it opens on: the row this
-    // asks about could be past row 15, and a miss there used to read as "no
-    // such item" rather than "did not look far enough".
-    const row = await lookupRow(pageRef, cfg, label, 'Detalles');
-    if (row.kind === 'many') {
-      log.info('label matched several rows', { section, label, count: row.labels.length });
-      return {
-        section,
-        label,
-        found: false,
-        fields: [],
-        message:
-          `${row.labels.length} filas de ${section} coinciden con "${label}" y no se pudo elegir una. ` +
-          `Candidatas: ${row.labels.join(' | ')}`,
-      };
-    }
-    if (row.kind === 'none' || !row.href) {
-      log.info('no row matched', { section, label });
-      return {
-        section,
-        label,
-        found: false,
-        fields: [],
-        message: `No item matching "${label}" in ${section}`,
-      };
-    }
+    const rows = await collectListPages(cfg.listUrl, async (url) => {
+      await navigateWithRelogin(pageRef, url);
+      return pageRef.page;
+    }, (page) => readDetailLinkRows(page, cfg.matchCellIndex));
 
-    const url = toCvLacUrl(row.href);
-    await navigate(pageRef.page, url);
+    for (const label of wanted) {
+      const key = detailKey(label);
+      const pick = pickRow(rows.map((row) => row.label), label);
+      if (pick.kind === 'many') {
+        results[key] = {
+          section, label, found: false, fields: [],
+          message: `${pick.labels.length} filas de ${section} coinciden con "${label}" y no se pudo elegir una. Candidatas: ${pick.labels.join(' | ')}`,
+        };
+        continue;
+      }
+      if (pick.kind === 'none') {
+        results[key] = { section, label, found: false, fields: [], message: `No item matching "${label}" in ${section}` };
+        continue;
+      }
 
-    const fields = await extractDetailFields(pageRef.page);
-    log.info('detail read', { section, label, fields: fields.length });
-    return {
-      section,
-      label,
-      found: true,
-      url,
-      fields,
-      // Only when pairing found nothing: otherwise this doubles the payload of
-      // every successful read for no gain.
-      text: fields.length === 0 ? await readDetailText(pageRef.page) : undefined,
-    };
+      const row = rows[pick.index];
+      if (!row?.href) {
+        results[key] = { section, label, found: false, fields: [], message: `No Detalles link for "${label}" in ${section}` };
+        continue;
+      }
+
+      try {
+        const url = toCvLacUrl(row.href);
+        await navigateWithRelogin(pageRef, url);
+        const fields = await extractDetailFields(pageRef.page);
+        results[key] = {
+          section, label: row.label, found: true, url, fields,
+          text: fields.length === 0 ? await readDetailText(pageRef.page) : undefined,
+        };
+        log.info('detail read', { section, label: row.label, fields: fields.length });
+      } catch (err) {
+        results[key] = { section, label, found: false, fields: [], message: `Could not read detail: ${String(err)}` };
+        log.warn('could not read matched detail during diff', { section, label, error: String(err) });
+      }
+    }
+    return results;
   } finally {
     await pageRef.page.close();
   }
+}
+
+export async function readCvlacDetailTool(
+  section: CvLACSectionName,
+  label: string
+): Promise<CvLACDetail> {
+  const result = await readCvlacDetailsTool(section, [label]);
+  return result[detailKey(label)] ?? {
+    section, label, found: false, fields: [], message: `Section "${section}" not supported`,
+  };
 }

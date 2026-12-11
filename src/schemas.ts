@@ -226,6 +226,37 @@ export const portfolioExtraSchema = z.object({
 
 export type PortfolioExtra = z.infer<typeof portfolioExtraSchema>;
 
+/**
+ * Normalized CV data supplied directly by an MCP client. Arrays default to
+ * empty so clients can send only the sections they have; omitted sections are
+ * treated as having no portfolio entries for this comparison.
+ */
+export const normalizedPortfolioSchema = z.object({
+  personal: z.object({
+    name: z.string().default(''),
+    title: z.string().default(''),
+    location: z.string().default(''),
+  }).strict().default({ name: '', title: '', location: '' }),
+  education: z.array(educationSchema.strict()).default([]),
+  experience: z.array(z.object({
+    company: z.string().min(1),
+    role: z.string(),
+    period: z.string(),
+    modality: z.string().default(''),
+    description: z.array(z.string()).default([]),
+    technologies: z.array(z.string()).optional(),
+    institucionId: z.string().optional(),
+  }).strict()).default([]),
+  courses: z.array(courseSchema.strict()).default([]),
+  achievements: z.array(achievementSchema.strict()).default([]),
+  projects: z.array(projectSchema.strict()).default([]),
+  software: z.array(softwareSchema.strict()).default([]),
+  eventos: z.array(eventoSchema.strict()).default([]),
+  skills: z.record(z.string(), z.array(z.string())).default({}),
+}).strict();
+
+export type NormalizedPortfolio = z.infer<typeof normalizedPortfolioSchema>;
+
 /** Renders zod issues as one line per bad field, for messages shown to the user. */
 export function formatIssues(error: z.ZodError): string {
   return error.issues

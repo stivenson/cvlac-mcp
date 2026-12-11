@@ -124,6 +124,16 @@ describe('tool registration', () => {
       expect(schema.properties.section.enum, name).toContain('eventos');
     }
   });
+
+  it('exposes normalized portfolio input on diff and sync without removing existing options', async () => {
+    const { tools } = await client.listTools();
+    const diffSchema = tools.find((tool) => tool.name === 'diff')!.inputSchema as any;
+    const syncSchema = tools.find((tool) => tool.name === 'sync')!.inputSchema as any;
+    expect(diffSchema.properties.portfolio.properties.courses.type).toBe('array');
+    expect(syncSchema.properties.portfolio.properties.projects.type).toBe('array');
+    expect(syncSchema.properties.sections.type).toBe('array');
+    expect(syncSchema.properties.dry_run.type).toBe('boolean');
+  });
 });
 
 describe('argument validation, before anything reaches CvLAC', () => {
@@ -146,6 +156,15 @@ describe('argument validation, before anything reaches CvLAC', () => {
       arguments: { section: 'reconocimientos', action: 'add', data: { name: '' } },
     });
     expect(JSON.parse(res.content[0].text).success).toBe(false);
+  });
+
+  it('rejects invalid normalized portfolio subresources before opening a browser', async () => {
+    const res: any = await client.callTool({
+      name: 'diff',
+      arguments: { portfolio: { courses: [{ name: 'Curso de ejemplo', date: 'sin fecha' }] } },
+    });
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toMatch(/date|invalid|arguments/i);
   });
 
   // The SDK reports a rejected call as an isError result, not a thrown error.

@@ -3,12 +3,14 @@ import { updateSectionTool } from './update-section.js';
 import { createLogger } from '../logger.js';
 import type { DiffItem, SimilarDiffItem, CvLACSectionName } from '../types.js';
 import { SECTION_SCHEMAS, formatIssues } from '../schemas.js';
+import type { NormalizedPortfolio } from '../schemas.js';
 
 const log = createLogger('sync');
 
 interface SyncOptions {
   dryRun?: boolean;
-  sections?: string[];
+  sections?: CvLACSectionName[];
+  portfolio?: NormalizedPortfolio;
 }
 
 interface SyncResult {
@@ -20,7 +22,7 @@ interface SyncResult {
   report: string;
 }
 
-function inSections(item: { section: CvLACSectionName }, filter: string[] | null): boolean {
+function inSections(item: { section: CvLACSectionName }, filter: CvLACSectionName[] | null): boolean {
   return !filter || filter.includes(item.section);
 }
 
@@ -34,10 +36,11 @@ function inSections(item: { section: CvLACSectionName }, filter: string[] | null
 export async function syncTool(opts: SyncOptions = {}): Promise<SyncResult> {
   // A bulk write must be opt-in. A missing flag should never turn a read/diff
   // request into a batch of CvLAC mutations.
-  const { dryRun = true, sections } = opts;
+  const { dryRun = true, sections, portfolio } = opts;
   const filter = sections && sections.length > 0 ? sections : null;
 
-  const diff = await diffTool();
+  const diffSection = filter ?? undefined;
+  const diff = await diffTool(diffSection, portfolio);
 
   const missing = diff.missing.filter((d) => inSections(d, filter));
   const toUpdate = diff.toUpdate.filter((d) => inSections(d, filter));
@@ -48,6 +51,9 @@ export async function syncTool(opts: SyncOptions = {}): Promise<SyncResult> {
 
   const lines: string[] = ['## CvLAC Sync Report'];
   if (filter) lines.push(`> Secciones: ${filter.join(', ')}`);
+  if (diff.warnings?.length) {
+    lines.push('', '**Advertencias de lectura:**', ...diff.warnings.map((warning) => `- ${warning}`));
+  }
 
   lines.push('', `**Faltantes (${missing.length}):**`);
   lines.push(...missing.map((d) => `- [${d.section}] ${d.label}`));

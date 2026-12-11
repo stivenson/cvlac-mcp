@@ -7,6 +7,7 @@ import {
   parseRecognitionCatalogue,
   parseRecognitionValue,
   parseStudentResponse,
+  matchesPersonName,
   readKeywordState,
   removedValues,
   sameOrderedCodes,
@@ -68,6 +69,13 @@ describe('complete_product value helpers', () => {
         { code: '123', name: 'Ana María Pérez', participation: 'ORI', participationName: 'Orientado' },
       ],
     });
+  });
+
+  it('matches a unique CvLAC name with reordered words or extra registered names', () => {
+    expect(matchesPersonName('Ana Maria Perez', 'PEREZ Ana Maria Lucia')).toBe(true);
+    expect(matchesPersonName('Ana Maria Perez', 'Ana Perez')).toBe(false);
+    expect(matchesPersonName('Ana Ana Perez', 'Ana Perez')).toBe(false);
+    expect(matchesPersonName('   ', 'Ana Perez')).toBe(false);
   });
 
   it('parses ordered product recognitions and the existing recognition catalogue', () => {

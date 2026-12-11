@@ -213,7 +213,7 @@ describe('computeDiff', () => {
     expect(result.upToDate.filter((d) => d.section === 'reconocimientos')).toHaveLength(1);
   });
 
-  it('only ever adds sections whose list view carries no comparable field', () => {
+  it('does not invent updates when comparable list or detail values are absent', () => {
     const withExtras: PortfolioData = {
       ...portfolioData,
       software: [{ name: 'Biblioteca de Componentes', year: '2024' }],
@@ -238,6 +238,125 @@ describe('computeDiff', () => {
     );
     expect(result.toUpdate).toHaveLength(0);
     expect(result.upToDate.filter((d) => ['software', 'eventos', 'proyectos'].includes(d.section))).toHaveLength(3);
+  });
+
+  it('detects changes in project, software and event fields shown in list tables', () => {
+    const portfolio: PortfolioData = {
+      ...portfolioData,
+      education: [], courses: [], achievements: [], projects: [
+        { title: 'Proyecto de ejemplo', description: 'Resumen actual', tipoProyecto: 'ID', startYear: '2025', startMonth: '1' },
+      ],
+      software: [{ name: 'Software de ejemplo', year: '2025', tipoSoftware: '212' }],
+      eventos: [{ name: 'Evento de ejemplo', startDate: '10/05/2025' }],
+    };
+    const current = cvlac({
+      proyectos: [{ title: 'Proyecto de ejemplo', startYear: '2024', category: 'Investigación y desarrollo' }],
+      software: [{ name: 'Software de ejemplo', year: '2024', category: 'Computacional' }],
+      eventos: [{ name: 'Evento de ejemplo', startDate: '10/05/2024' }],
+    });
+
+    const result = computeDiff(portfolio, current);
+
+    expect(result.toUpdate.map((item) => item.section).sort()).toEqual(['eventos', 'proyectos', 'software']);
+    expect(result.missing).toHaveLength(0);
+  });
+
+  it('detects changed details only when both the source and CvLAC expose the field', () => {
+    const portfolio: PortfolioData = {
+      ...portfolioData,
+      education: [], courses: [], achievements: [],
+      projects: [{ title: 'Proyecto de ejemplo', description: 'Resumen nuevo', tipoProyecto: 'ID', startYear: '2024', startMonth: '1' }],
+      software: [{ name: 'Software de ejemplo', year: '2024', month: '3', url: 'https://example.org/nuevo', tipoSoftware: '211' }],
+      eventos: [{ name: 'Evento de ejemplo', startDate: '10/05/2024', lugar: 'Auditorio nuevo', resumen: 'Resumen nuevo' }],
+    };
+    const current = cvlac({
+      proyectos: [{ title: 'Proyecto de ejemplo', startYear: '2024', category: 'Investigación y desarrollo' }],
+      software: [{ name: 'Software de ejemplo', year: '2024', category: 'Computacional' }],
+      eventos: [{ name: 'Evento de ejemplo', startDate: '10/05/2024' }],
+    });
+    const details = {
+      proyectos: { 'proyecto de ejemplo': [{ label: 'Resumen', value: 'Resumen anterior' }] },
+      software: { 'software de ejemplo': [
+        { label: 'Mes', value: 'Marzo' },
+        { label: 'Sitio web (URL)', value: 'https://example.org/anterior' },
+      ] },
+      eventos: { 'evento de ejemplo': [
+        { label: 'Lugar del evento', value: 'Auditorio anterior' },
+        { label: 'Resumen', value: 'Resumen anterior' },
+      ] },
+    };
+
+    const result = computeDiff(portfolio, current, details);
+
+    expect(result.toUpdate.map((item) => item.section).sort()).toEqual(['eventos', 'proyectos', 'software']);
+  });
+
+  it('does not propose updates when detail values are missing or unreadable', () => {
+    const portfolio: PortfolioData = {
+      ...portfolioData,
+      education: [], courses: [], achievements: [],
+      projects: [{ title: 'Proyecto de ejemplo', description: 'Resumen nuevo', tipoProyecto: 'ID', startYear: '2024', startMonth: '1' }],
+      software: [{ name: 'Software de ejemplo', year: '2024', month: '3', url: 'https://example.org', tipoSoftware: '211' }],
+      eventos: [{ name: 'Evento de ejemplo', startDate: '10/05/2024', lugar: 'Auditorio' }],
+    };
+    const current = cvlac({
+      proyectos: [{ title: 'Proyecto de ejemplo', startYear: '2024', category: 'Investigación y desarrollo' }],
+      software: [{ name: 'Software de ejemplo', year: '2024', category: 'Computacional' }],
+      eventos: [{ name: 'Evento de ejemplo', startDate: '10/05/2024' }],
+    });
+
+    const result = computeDiff(portfolio, current, {
+      proyectos: { 'proyecto de ejemplo': [] },
+      software: { 'software de ejemplo': [{ label: 'Mes', value: '' }] },
+      eventos: {},
+    });
+
+    expect(result.toUpdate).toHaveLength(0);
+    expect(result.upToDate).toHaveLength(3);
+  });
+
+  it('treats equal detail values as current, including numeric and Spanish month forms', () => {
+    const portfolio: PortfolioData = {
+      ...portfolioData,
+      education: [], courses: [], achievements: [],
+      projects: [{ title: 'Proyecto de ejemplo', description: 'Resumen actual', tipoProyecto: 'ID', startYear: '2024', startMonth: '1' }],
+      software: [{ name: 'Software de ejemplo', year: '2024', month: '03', url: 'https://example.org', tipoSoftware: '211' }],
+      eventos: [{ name: 'Evento de ejemplo', startDate: '10/05/2024', lugar: 'Auditorio Central' }],
+    };
+    const current = cvlac({
+      proyectos: [{ title: 'Proyecto de ejemplo', startYear: '2024', category: 'Investigación y desarrollo' }],
+      software: [{ name: 'Software de ejemplo', year: '2024', category: 'Computacional' }],
+      eventos: [{ name: 'Evento de ejemplo', startDate: '10/05/2024' }],
+    });
+
+    const result = computeDiff(portfolio, current, {
+      proyectos: { 'proyecto de ejemplo': [{ label: 'Resumen', value: 'Resumen actual' }] },
+      software: { 'software de ejemplo': [
+        { label: 'Mes', value: 'Marzo' },
+        { label: 'Sitio web (URL)', value: 'https://example.org' },
+      ] },
+      eventos: { 'evento de ejemplo': [{ label: 'Lugar del evento', value: 'AUDITORIO CENTRAL' }] },
+    });
+
+    expect(result.toUpdate).toHaveLength(0);
+    expect(result.upToDate).toHaveLength(3);
+  });
+
+  it('puts duplicate exact-name rows in similar instead of choosing one for update', () => {
+    const portfolio: PortfolioData = {
+      ...portfolioData,
+      education: [], courses: [], achievements: [],
+      software: [{ name: 'Software de ejemplo', year: '2025' }],
+    };
+    const result = computeDiff(portfolio, cvlac({
+      software: [
+        { name: 'Software de ejemplo', year: '2023' },
+        { name: 'Software de ejemplo', year: '2024' },
+      ],
+    }));
+
+    expect(result.toUpdate).toHaveLength(0);
+    expect(result.similar[0].candidates).toHaveLength(2);
   });
 
   it('carries the portfolio item through as data so sync can apply it', () => {

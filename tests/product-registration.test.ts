@@ -97,7 +97,7 @@ describe('registro de productos CvLAC', () => {
     await page.setContent(`<form>
       <input name="txt_nme_prod"><select name="nro_ano_presenta"><option value="2024">2024</option></select><select name="nro_mes_presenta"><option value="8">Agosto</option></select>
       <input name="txt_pagina_inicial"><input name="txt_pagina_final"><input name="nro_paginas"><input name="txt_doi"><select name="sgl_pais"><option value="COL">Colombia</option></select>
-      <select name="tpo_medio_divulgacion"><option value="H">Internet</option></select><input name="txt_nme_libro"><input name="cod_libro_ref"><input name="null">
+      <select name="tpo_medio_divulgacion"><option value="H">Internet</option></select><input name="txt_nme_libro"><input name="cod_libro_ref"><input name="cod_libro_otro">
       <input name="cod_area_conocimiento"><input name="nombre_area">
     </form>`);
     const r = report();

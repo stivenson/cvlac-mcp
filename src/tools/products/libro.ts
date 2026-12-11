@@ -78,8 +78,9 @@ export async function fillLibro(page: Page, item: BookInput, report: FillReport,
   await tryField(report, 'nro_ano_presenta', () => page.selectOption('select[name="nro_ano_presenta"]', item.year));
   if (item.month) await tryField(report, 'nro_mes_presenta', () => page.selectOption('select[name="nro_mes_presenta"]', String(parseInt(item.month!, 10))));
   else (report.blockers ??= []).push('nro_mes_presenta: el formulario de libro exige el mes y el ítem no lo trae');
+  const publication = item.publicacion ? libroPublicacion(item.publicacion) : 'ED';
   if (item.publicacion) {
-    const pub = libroPublicacion(item.publicacion);
+    const pub = publication;
     if (pub) await tryField(report, 'tpo_publicacion', () => page.check(`input[name="tpo_publicacion"][value="${pub}"]`));
     else missingValue(report, 'tpo_publicacion', `"${item.publicacion}" no es nacional, internacional ni Book Citation Index`);
   }
@@ -90,7 +91,7 @@ export async function fillLibro(page: Page, item: BookInput, report: FillReport,
     if (medio) await tryField(report, 'tpo_medio_divulgacion', () => page.selectOption('select[name="tpo_medio_divulgacion"]', medio));
     else missingValue(report, 'tpo_medio_divulgacion', `"${item.medio}" no es papel ni electrónico`);
   }
-  await setEditorial(page, report, { name: item.editorial, editorialId: item.editorialId }, deps.search);
+  await setEditorial(page, report, { name: item.editorial, editorialId: item.editorialId, publication: publication ?? undefined }, deps.search);
   await setProductArea(page, report, item.area, item.areaId, deps.areas);
   await attachCertificate(page, report, 'file_CLCDO', item.certificateCLCDO);
   await attachCertificate(page, report, 'file_CLRI', item.certificateCLRI);

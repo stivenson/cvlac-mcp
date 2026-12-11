@@ -16,7 +16,9 @@ const ACTIONS = new Set(['detalles', 'editar', 'eliminar', '']);
 export async function readRowsByHeader(page: Page): Promise<Array<Record<string, string>>> {
   const raw = await page.evaluate(() => {
     const clean = (value: string | null): string => (value ?? '').replace(/\s+/g, ' ').trim();
-    const candidates = Array.from(document.querySelectorAll('table.table thead tr, table.table tr.header, table.table tr'));
+    const candidates = Array.from(document.querySelectorAll(
+      'table.table thead tr, table.table tr.header, table.table tr, table.dataTable thead tr, table.dataTable tr.header, table.dataTable tr'
+    ));
     const headerRow = candidates.find((row) => {
       const text = clean(row.textContent);
       const cells = row.querySelectorAll('th, td').length;
@@ -25,10 +27,15 @@ export async function readRowsByHeader(page: Page): Promise<Array<Record<string,
     const headers = headerRow
       ? Array.from(headerRow.querySelectorAll('th, td')).map((cell) => clean(cell.textContent))
       : [];
-    const rows = Array.from(document.querySelectorAll('tr.odd, tr.even')).map((row) =>
+    const rows = Array.from(document.querySelectorAll('table.table tbody tr, table.dataTable tbody tr, table.table tr.odd, table.table tr.even, table.dataTable tr.odd, table.dataTable tr.even'))
+      .filter((row, index, all) => all.indexOf(row) === index)
+      .map((row) =>
       Array.from(row.querySelectorAll('td')).map((cell) => clean(cell.textContent))
     );
-    return { headers, rows };
+    const alignedRows = rows.map((cells) =>
+      cells.length === headers.length + 1 && /^\d+$/.test(cells[0] ?? '') ? cells.slice(1) : cells
+    );
+    return { headers, rows: alignedRows };
   });
 
   const keys = raw.headers.map(headerKey);
@@ -72,10 +79,12 @@ export async function extractArticulos(page: Page): Promise<CvLACArticuloItem[]>
   });
 }
 
-const titleOf = (row: Record<string, string>): string => {
+export const titleOf = (row: Record<string, string>): string => {
   const direct = row.titulo ?? row['titulo del trabajo'] ?? row.nombre ?? row['nombre del producto'];
   if (direct) return direct;
-  return Object.entries(row).find(([key, value]) => /^(titulo|nombre|informe|consultoria|producto|prototipo)(\s|$)/.test(key) && value)?.[1] ?? '';
+  return Object.entries(row).find(([key, value]) => Boolean(value) && (
+    /^(titulo|nombre|informe|consultoria|producto|prototipo)(\s|$)/.test(key) || /^trabajo(?:\/|\s|$)/.test(key)
+  ))?.[1] ?? '';
 };
 
 export async function extractJurados(page: Page): Promise<CvLACJuradoItem[]> {

@@ -10,7 +10,7 @@ import { updateSectionTool } from './tools/update-section.js';
 import { syncTool } from './tools/sync.js';
 import { screenshotTool } from './tools/screenshot.js';
 import { readProfileTool, updateProfileTool, networkNames } from './tools/profile.js';
-import { SECTION_SCHEMAS, formatIssues } from './schemas.js';
+import { SECTION_SCHEMAS, formatIssues, normalizedPortfolioSchema } from './schemas.js';
 import { createLogger } from './logger.js';
 import { SECTION_NAMES, type CvLACSectionName } from './types.js';
 import { lookupDoi } from './tools/crossref.js';
@@ -145,16 +145,20 @@ export function createServer(): McpServer {
     {
       description:
         'Compare CvLAC vs portfolio. Returns four buckets: missing, toUpdate, similar ' +
-        '(close to an existing entry — a human decides) and upToDate.',
+        '(close to an existing entry — a human decides) and upToDate. Pass portfolio to compare ' +
+        'a normalized CV as JSON instead of reading PORTFOLIO_URL.',
       annotations: { readOnlyHint: true, destructiveHint: false },
       inputSchema: {
         section: sectionAllSchema
           .optional()
           .describe('Limit diff to a specific section'),
+        portfolio: normalizedPortfolioSchema
+          .optional()
+          .describe('Optional normalized CV data. Omitted arrays are treated as empty; if omitted entirely, reads PORTFOLIO_URL.'),
       },
     },
-    async ({ section }) => {
-      const result = await diffTool(section as CvLACSectionName | 'all');
+    async ({ section, portfolio }) => {
+      const result = await diffTool(section as CvLACSectionName | 'all', portfolio);
       return jsonResult(result);
     }
   );
@@ -402,10 +406,13 @@ export function createServer(): McpServer {
           .array(sectionSchema)
           .optional()
           .describe('Limit sync to specific sections'),
+        portfolio: normalizedPortfolioSchema
+          .optional()
+          .describe('Optional normalized CV data. Omitted arrays are treated as empty; if omitted entirely, reads PORTFOLIO_URL.'),
       },
     },
-    async ({ dry_run, sections }) => {
-      const result = await syncTool({ dryRun: dry_run ?? true, sections });
+    async ({ dry_run, sections, portfolio }) => {
+      const result = await syncTool({ dryRun: dry_run ?? true, sections, portfolio });
       const content = [{ type: 'text' as const, text: result.report }];
       // Partial success is still success; only a run that wrote nothing it tried to is an error.
       return result.errors.length > 0 && result.applied === 0 ? { content, isError: true } : { content };

@@ -7,7 +7,7 @@ import { extractList, mapRows } from './rows.js';
 function mapEvento(cells: string[]): CvLACEventoItem | null {
   const name = cells[1] ?? '';
   if (!name) return null;
-  return { name };
+  return { name, startDate: cells[2] || undefined };
 }
 
 /** Maps the rows of an already-loaded eventos list page. */

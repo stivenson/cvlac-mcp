@@ -7,7 +7,7 @@ import { extractList, mapRows } from './rows.js';
 function mapProyecto(cells: string[]): CvLACProyectoItem | null {
   const title = cells[1] ?? '';
   if (!title) return null;
-  return { title };
+  return { title, startYear: cells[2] || undefined, category: cells[3] || undefined };
 }
 
 /** Maps the rows of an already-loaded proyectos list page. */

@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { DiffResult, UpdateRequest, UpdateResult } from '../src/types.js';
+import { normalizedPortfolioSchema } from '../src/schemas.js';
 
-const diffTool = vi.fn<() => Promise<DiffResult>>();
+const diffTool = vi.fn<(...args: any[]) => Promise<DiffResult>>();
 const updateSectionTool = vi.fn<(req: UpdateRequest) => Promise<UpdateResult>>();
 
-vi.mock('../src/tools/diff.js', () => ({ diffTool: () => diffTool() }));
+vi.mock('../src/tools/diff.js', () => ({ diffTool: (...args: any[]) => diffTool(...args) }));
 vi.mock('../src/tools/update-section.js', () => ({
   updateSectionTool: (req: UpdateRequest) => updateSectionTool(req),
 }));
@@ -73,6 +74,15 @@ describe('syncTool dry run', () => {
     expect(report).toContain('en CvLAC: Grado B viejo');
   });
 
+  it('keeps detail-read warnings visible in the sync preview', async () => {
+    diffTool.mockResolvedValue(diff({ warnings: ['software: no se pudo leer la ficha; revisar manualmente.'] }));
+
+    const result = await syncTool({ dryRun: true });
+
+    expect(result.report).toContain('**Advertencias de lectura:**');
+    expect(result.report).toContain('revisar manualmente');
+  });
+
   it('returns the similar items so a caller can drive the decisions', async () => {
     const similar = [
       {
@@ -86,6 +96,17 @@ describe('syncTool dry run', () => {
     diffTool.mockResolvedValue(diff({ similar }));
     const result = await syncTool({ dryRun: true });
     expect(result.needsConfirmation).toEqual(similar);
+  });
+
+  it('forwards supplied normalized portfolio data into the diff', async () => {
+    diffTool.mockResolvedValue(diff());
+    const portfolio = normalizedPortfolioSchema.parse({
+      courses: [{ name: 'Curso desde JSON', date: '2025-02' }],
+    });
+
+    await syncTool({ dryRun: true, portfolio });
+
+    expect(diffTool).toHaveBeenCalledWith(undefined, portfolio);
   });
 });
 
@@ -205,6 +226,7 @@ describe('syncTool section filter', () => {
     const result = await syncTool({ dryRun: false, sections: ['cursos'] });
     expect(updateSectionTool).toHaveBeenCalledTimes(1);
     expect(updateSectionTool.mock.calls[0][0].section).toBe('cursos');
+    expect(diffTool).toHaveBeenCalledWith(['cursos'], undefined);
     expect(result.report).toContain('Secciones: cursos');
     expect(result.report).not.toContain('App B');
   });

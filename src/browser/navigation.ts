@@ -118,6 +118,7 @@ export const SECTION_LIST: Record<
   jurados:         { listUrl: URLS.jurados,          matchCellIndex: 1 },
   tesis:           { listUrl: URLS.tesis,            matchCellIndex: 1 },
   capitulos:       { listUrl: URLS.capitulos,        matchCellIndex: 1 },
+  // The DataTables row includes a generated index cell absent from the header.
   libros:          { listUrl: URLS.libros,           matchCellIndex: 1 },
   informesTecnicos:      { listUrl: URLS.informesTecnicos,      matchCellIndex: 1 },
   innovacionesProceso:   { listUrl: URLS.innovacionesProceso,   matchCellIndex: 1 },

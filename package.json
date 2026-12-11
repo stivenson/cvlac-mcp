@@ -1,6 +1,6 @@
 {
   "name": "cvlac-mcp",
-  "version": "1.0.7",
+  "version": "1.1.0",
   "mcpName": "io.github.stivenson/cvlac-mcp",
   "description": "Actualiza tu hoja de vida de CvLAC (MinCiencias) conversando con tu asistente de IA, sin llenar formularios a mano. Servidor MCP con Playwright.",
   "type": "module",
@@ -10,6 +10,7 @@
   },
   "files": [
     "dist",
+    "docs/normalized-portfolio.schema.json",
     "data/portfolio-extra.example.json",
     "cvlac.config.example.json",
     ".env.example"
@@ -27,12 +28,15 @@
   },
   "scripts": {
     "build": "tsc",
+    "schema:portfolio": "npm run build && node scripts/export-portfolio-schema.mjs",
     "dev": "tsx src/index.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "start": "node dist/index.js",
     "prepublishOnly": "npm run build && npm test",
     "test:e2e:dev": "tsx tests/e2e/dev-detail.ts",
+    "test:e2e:complete-product": "node tests/e2e/live-complete-product.mjs",
+    "test:e2e:complete-product:write": "node --import tsx tests/e2e/live-complete-product-write.mjs",
     "test:e2e:live": "node tests/e2e/live-crud.mjs"
   },
   "keywords": [

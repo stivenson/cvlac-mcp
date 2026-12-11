@@ -791,8 +791,29 @@ encuentra esa estructura devuelve listas vacías, con un warning en el log. Proy
 no salen del sitio sino de [`portfolio-extra.json`](#portfolio-extra). Tampoco entran al `diff`:
 experiencia profesional (los nombres de empresa difieren demasiado), idiomas, líneas ni demás trabajos.
 
-Separar la fuente del motor —que `diff` acepte un JSON normalizado de hoja de vida, venga de un PDF, de
-ORCID o del dictado— está en el [ROADMAP](https://github.com/stivenson/cvlac-mcp/blob/master/ROADMAP.md).
+También puedes pasar `portfolio` directamente a `diff` o `sync` con los datos normalizados de tu hoja
+de vida. Así puedes usar información extraída de un PDF, ORCID o dictada en el chat sin configurar un
+sitio web. El objeto acepta `education`, `experience`, `courses`, `achievements`, `projects`,
+`software` y `eventos`; las listas que omitas se consideran vacías. Cada registro se valida antes de
+comparar. Esto cambia la fuente de datos, no las secciones que el diff cubre: experiencia profesional
+se sigue gestionando a mano, e idiomas, líneas, demás trabajos y habilidades no se comparan.
+`sync` sigue en vista previa salvo que indiques `dry_run: false`.
+El [JSON Schema de entrada](https://github.com/stivenson/cvlac-mcp/blob/master/docs/normalized-portfolio.schema.json)
+documenta los campos y formatos aceptados; también se incluye al instalar el paquete npm.
+
+```json
+{
+  "portfolio": {
+    "courses": [
+      { "name": "Taller de análisis de datos", "date": "2025-03" }
+    ]
+  }
+}
+```
+
+Puedes usar ese objeto en la llamada a `diff` para revisar el resultado o en `sync` junto con `sections`
+y `dry_run`. No incluyas una lista hasta tener todos sus registros: las listas omitidas no se leen del
+sitio configurado en esa llamada.
 
 Flujo recomendado:
 
@@ -852,6 +873,9 @@ que una persona decida o revise.
 Las listas reemplazan lo almacenado. Si la operación quitaría valores existentes, primero devuelve
 `needs_confirmation` con `removed`; repite con `confirm_delete:true`. Una persona no resuelta o con
 varios perfiles posibles vuelve en `choices` y no se escribe nada.
+Para estudiantes, el nombre se busca en el catálogo CvLAC. Se acepta una coincidencia exacta o un único
+perfil que contenga todos los términos del nombre enviado (aunque el perfil muestre nombres adicionales
+o en otro orden); si hay más de un perfil compatible, la herramienta pide elegirlo.
 
 ### `update_section`
 
@@ -994,6 +1018,7 @@ nombres de campos verificados en vivo, en
 ```bash
 npm test          # suite completa: sin red, sin credenciales, sin CvLAC
 npm run build     # compila src/ a dist/, que es lo que ejecuta la app
+npm run schema:portfolio # regenera el JSON Schema público desde el validador
 npm run dev       # corre src/ con tsx, sin compilar
 npm run test:watch
 ```
@@ -1024,9 +1049,42 @@ Recorre el CRUD completo por sección contra tu cuenta real: lista → `add` →
 si algo sobrevive, lo reporta al final para que lo borres a mano. `--sections=perfil` toma un snapshot,
 escribe en una red que nadie use, la edita, la borra y restaura lo que había.
 
-Es la única suite que toca datos reales: por eso exige `CVLAC_E2E=1` y no corre con `npm test`. Habla con
+Esta suite toca datos reales: por eso exige `CVLAC_E2E=1` y no corre con `npm test`. Habla con
 `dist/index.js`, así que va después de `npm run build`. Deja el reporte en
 `tests/e2e/report-<fecha>.json` (gitignored).
+
+### `complete_product` en vivo (solo lectura)
+
+```bash
+CVLAC_E2E=1 npm run test:e2e:complete-product
+CVLAC_E2E=1 npm run test:e2e:complete-product -- --sections=articulos,tesis
+```
+
+Prueba la lectura de las listas de segunda fase en los tipos de producto que ya existan en la cuenta.
+Elige un registro con título único y llama `complete_product` en `dry_run: true`; las listas vacías sirven
+para comprobar que CvLAC se leyó y que cualquier retiro se presenta como vista previa. En tesis también
+lee los vínculos de estudiantes. No envía cambios ni guarda títulos, nombres o valores personales en un
+reporte. Requiere sesión autenticada y `npm run build`, igual que las otras suites contra el servidor.
+
+### `complete_product` en vivo con temporales (escribe y limpia)
+
+```bash
+CVLAC_E2E=1 CVLAC_E2E_WRITE=1 npm run test:e2e:complete-product:write
+```
+
+Esta prueba explícita crea registros con el prefijo `ZZ PRUEBA MCP COMPLETE PRODUCT` y los borra al
+final. El recorrido predeterminado prueba artículos y tesis; `-- --bibliographic-only` prueba libros y
+capítulos. En artículos pasaron las cuatro listas (palabras clave, áreas, coautores y reconocimientos), y
+en tesis el vínculo temporal de estudiante. Para libros pasaron las palabras clave, áreas y coautores;
+CvLAC no expuso la acción de reconocimientos en su ficha. La creación y los subrecursos del capítulo
+siguen pendientes: el formulario devuelve un error genérico de aplicación aun con los campos requeridos
+completados. La prueba lo reporta y limpia el libro temporal.
+
+Para repetir solo la tesis usa `-- --thesis-only`; para probar solo la creación del libro y el capítulo,
+sin escribir subrecursos, usa `-- --bibliographic-only --chapter-only`. No crea palabras clave globales
+ni entradas nuevas de catálogo. La limpieza se ejecuta aunque falle una fase y confirma la ausencia de
+cada temporal; el resumen avisa si alguno sobrevive. La prueba escribe en la cuenta real: ejecútala solo
+cuando aceptes crear y borrar esos registros temporales.
 
 <a id="problemas-dev"></a>
 
@@ -1053,6 +1111,10 @@ completo en artículos; en informes técnicos y consultorías se verificaron alt
 bloqueo de duplicados y borrado. Algunos campos de edición dependen de variaciones del formulario real
 y quedan documentados en el roadmap. El diff y el bloqueo de duplicados también cubren las listas
 completas mediante paginación JMesa.
+
+El diff detecta cambios en proyectos, software y eventos cuando el título coincide y CvLAC expone los
+campos necesarios en la lista o en su ficha; si falta evidencia legible, no propone una actualización y
+el reporte advierte que la comparación quedó parcial.
 
 `complete_product` ya completa palabras clave, áreas, coautores y reconocimientos de productos
 existentes, y vincula estudiantes de tesis con su participación. Los libros también aceptan las rutas

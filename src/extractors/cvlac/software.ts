@@ -7,7 +7,7 @@ import { extractList, mapRows } from './rows.js';
 function mapSoftware(cells: string[]): CvLACSoftwareItem | null {
   const name = cells[1] ?? '';
   if (!name) return null;
-  return { name };
+  return { name, year: cells[2] || undefined, category: cells[3] || undefined };
 }
 
 /** Maps the rows of an already-loaded software list page. */

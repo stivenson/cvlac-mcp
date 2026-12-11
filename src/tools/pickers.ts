@@ -149,12 +149,24 @@ export async function applyRevista(page: Page, option: RevistaOption): Promise<v
 export async function applyLibro(page: Page, option: LibroOption): Promise<void> {
   const reference = option.kind === 'referencia';
   await setUnique(page, '[name="cod_libro_ref"]', reference ? option.codProducto : '');
-  await setUnique(page, '[name="null"]', reference ? '' : option.codProducto);
+  await setUnique(page, '[name="cod_libro_otro"]', reference ? '' : option.codProducto);
   await setUnique(page, '[name="txt_nme_libro"]', option.label);
 }
 
-export async function applyEditorial(page: Page, option: EditorialOption): Promise<void> {
+function editorialFieldIndex(publication: string | undefined): 1 | 2 | 3 {
+  if (publication === 'EI') return 2;
+  if (publication === 'BC') return 3;
+  return 1;
+}
+
+export function editorialSearchPath(publication?: string): string {
+  const field = editorialFieldIndex(publication);
+  return `/cvlac/EnEditorial/queryEditorial.do?__form=enLibroInsertForm&__text=txt_nme_editorial${field}&__value=cod_editorial`;
+}
+
+export async function applyEditorial(page: Page, option: EditorialOption, publication?: string): Promise<void> {
   const catalogue = option.kind === 'catalogo';
+  const field = editorialFieldIndex(publication);
   await setUnique(page, '[name="cod_editorial"]', catalogue ? option.code : '');
   // The current book form calls this field cod_editorial_otro. Older product
   // forms used an unnamed `null` field, so keep that fallback for them.
@@ -162,7 +174,7 @@ export async function applyEditorial(page: Page, option: EditorialOption): Promi
     ? '[name="cod_editorial_otro"]'
     : '[name="null"]';
   await setUnique(page, otherField, catalogue ? '' : option.code);
-  await setUnique(page, '#txt_nme_editorial1', option.label);
+  await setUnique(page, `#txt_nme_editorial${field}`, option.label);
 }
 
 async function postSearch(page: Page, path: string, body: Record<string, string>): Promise<string> {
@@ -237,7 +249,24 @@ export async function setLibroRef(
   const options = parseLibroOptions(
     await search(LIBRO_SEARCH, { nme_libro: wanted.isbn ? '' : wanted.title, isbn: wanted.isbn ?? '' })
   );
-  const chosen = wanted.libroId ? options.find((option) => option.value === wanted.libroId) ?? null : null;
+  let chosen = wanted.libroId ? options.find((option) => option.value === wanted.libroId) ?? null : null;
+  if (!chosen && wanted.libroId) {
+    // A chapter may refer to a book just created in the same operation. CvLAC
+    // can omit that book from its autocomplete until its catalogue refreshes;
+    // an explicit owner#product id from the matched book detail row is enough
+    // to fill the same hidden fields safely.
+    const identity = wanted.libroId.match(/^(\d{10})#(\d+)$/);
+    if (identity) {
+      const [, codRh, codProducto] = identity;
+      chosen = {
+        value: wanted.libroId,
+        codRh,
+        codProducto,
+        label: wanted.title,
+        kind: codRh === '0000000000' ? 'referencia' : 'otro',
+      };
+    }
+  }
   const pick = chosen ? ({ kind: 'exact', item: chosen } as const) : resolveChoice(options, wanted.title, (option) => option.label);
   if (pick.kind === 'none') {
     (report.blockers ??= []).push(
@@ -252,15 +281,13 @@ export async function setLibroRef(
   await applyLibro(page, pick.item);
 }
 
-const EDITORIAL_SEARCH = '/cvlac/EnEditorial/queryEditorial.do?__form=enLibroInsertForm&__text=txt_nme_editorial1&__value=cod_editorial';
-
 export async function setEditorial(
   page: Page,
   report: FillReport,
-  wanted: { name: string; editorialId?: string },
+  wanted: { name: string; editorialId?: string; publication?: string },
   search: CatalogueSearch = (path, body) => postSearch(page, path, body)
 ): Promise<void> {
-  const options = parseEditorialOptions(await search(EDITORIAL_SEARCH, { nme_editorial: wanted.name }));
+  const options = parseEditorialOptions(await search(editorialSearchPath(wanted.publication), { nme_editorial: wanted.name }));
   const chosen = wanted.editorialId ? options.find((option) => option.value === wanted.editorialId) ?? null : null;
   const pick = chosen ? ({ kind: 'exact', item: chosen } as const) : resolveChoice(options, wanted.name, (option) => option.label);
   if (pick.kind === 'none') {
@@ -271,7 +298,7 @@ export async function setEditorial(
     (report.choices ??= []).push({ field: 'editorial', value: wanted.name, options: pick.options.map((option) => ({ id: option.value, label: option.label })) });
     return;
   }
-  await applyEditorial(page, pick.item);
+  await applyEditorial(page, pick.item, wanted.publication);
 }
 
 export function programaSearchPath(p: { form: string; textField: string; institucionId: string }): string {

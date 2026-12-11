@@ -194,14 +194,19 @@ export interface CvLACReconocimientoItem {
 
 export interface CvLACProyectoItem {
   title: string;
+  startYear?: string;
+  category?: string;
 }
 
 export interface CvLACSoftwareItem {
   name: string;
+  year?: string;
+  category?: string;
 }
 
 export interface CvLACEventoItem {
   name: string;
+  startDate?: string;
 }
 
 export interface CvLACArticuloItem {
@@ -287,6 +292,8 @@ export interface DiffResult {
   toUpdate: DiffItem[];
   similar: SimilarDiffItem[];
   upToDate: DiffItem[];
+  /** Fields/details that could not be read, so some matched items may be only partially compared. */
+  warnings?: string[];
 }
 
 /** What a caller passes to add or edit a language. */

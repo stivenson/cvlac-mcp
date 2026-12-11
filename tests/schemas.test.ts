@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
+import { z } from 'zod';
 import {
   SECTION_SCHEMAS,
   portfolioExtraSchema,
@@ -11,6 +12,7 @@ import {
   eventoSchema,
   projectSchema,
   softwareSchema,
+  normalizedPortfolioSchema,
 } from '../src/schemas.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -49,6 +51,64 @@ describe('SECTION_SCHEMAS', () => {
 
   it('rejects an empty name, which would create a blank CvLAC entry', () => {
     expect(SECTION_SCHEMAS.cursos.safeParse({ name: '', date: '2024' }).success).toBe(false);
+  });
+});
+
+describe('normalizedPortfolioSchema', () => {
+  it('accepts section-only data and fills omitted sections with empty defaults', () => {
+    const result = normalizedPortfolioSchema.parse({
+      courses: [{ name: 'Curso de ejemplo', date: '2024' }],
+    });
+    expect(result.courses).toHaveLength(1);
+    expect(result.education).toEqual([]);
+    expect(result.personal).toEqual({ name: '', title: '', location: '' });
+    expect(result.skills).toEqual({});
+  });
+
+  it('rejects invalid records before comparison or synchronization', () => {
+    expect(normalizedPortfolioSchema.safeParse({ courses: [{ name: 'Curso', date: 'ayer' }] }).success)
+      .toBe(false);
+  });
+
+  it('rejects misspelled sections and item fields instead of silently dropping data', () => {
+    expect(normalizedPortfolioSchema.safeParse({ couses: [{ name: 'Curso', date: '2024' }] }).success)
+      .toBe(false);
+    expect(normalizedPortfolioSchema.safeParse({
+      courses: [{ name: 'Curso', date: '2024', dat: '2025' }],
+    }).success).toBe(false);
+  });
+
+  it('normalizes sparse experience records to the PortfolioData shape', () => {
+    const result = normalizedPortfolioSchema.parse({
+      experience: [{ company: 'Empresa de ejemplo', role: 'Analista', period: '2022-2024' }],
+    });
+    expect(result.experience[0]).toMatchObject({ modality: '', description: [] });
+  });
+
+  it('validates the minimum record shape for every portfolio subresource', () => {
+    const result = normalizedPortfolioSchema.parse({
+      education: [{ institution: 'Universidad de ejemplo', degree: 'Maestría', period: '2020-2022' }],
+      experience: [{ company: 'Empresa de ejemplo', role: 'Analista', period: '2022-2024' }],
+      courses: [{ name: 'Curso de ejemplo', date: '2024-05' }],
+      achievements: [{ title: 'Reconocimiento de ejemplo' }],
+      projects: [{ title: 'Proyecto', description: 'Descripción', tipoProyecto: 'ID', startYear: '2023', startMonth: '1' }],
+      software: [{ name: 'Software de ejemplo', year: '2024' }],
+      eventos: [{ name: 'Evento de ejemplo', startDate: '10/05/2024' }],
+    });
+    expect([
+      result.education.length,
+      result.experience.length,
+      result.courses.length,
+      result.achievements.length,
+      result.projects.length,
+      result.software.length,
+      result.eventos.length,
+    ]).toEqual([1, 1, 1, 1, 1, 1, 1]);
+  });
+
+  it('keeps the published input JSON Schema aligned with the runtime validator', () => {
+    const published = JSON.parse(readFileSync(join(ROOT, 'docs/normalized-portfolio.schema.json'), 'utf8'));
+    expect(published).toEqual(z.toJSONSchema(normalizedPortfolioSchema, { io: 'input' }));
   });
 });
 

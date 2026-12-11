@@ -1,6 +1,6 @@
 # Roadmap
 
-Dónde está `cvlac-mcp` y qué falta. Actualizado: **2026-12-10**.
+Dónde está `cvlac-mcp` y qué falta. Actualizado: **2026-12-11**.
 
 ## Estado actual
 
@@ -35,14 +35,14 @@ Un recorrido de las **86 entradas** del menú de CvLAC (2026-09-16) encontró qu
 Cosas que el diseño actual no puede hacer, no bugs pendientes.
 
 - **Experiencia profesional está fuera del diff.** Los nombres de empresa en CvLAC difieren demasiado de los del portafolio (la razón social, "EMPRESA EJEMPLO COLOMBIA SAS", contra el nombre comercial, "Ejemplo Tech (Banco X)") y el cargo no aparece en la lista, solo en el detalle. Un match automático generaría falsos faltantes. Se gestiona a mano.
-- **Proyectos, software y eventos solo se pueden crear, nunca actualizar.** Su vista de lista muestra únicamente el nombre, así que no hay con qué comparar para detectar un cambio.
+- **Proyectos, software y eventos detectan cambios en campos legibles.** `diff` compara el año, las categorías conocidas o la fecha de inicio de las listas y consulta en un solo recorrido las fichas de los nombres coincidentes para contrastar resumen, mes, URL, lugar y otros campos que el portafolio traiga. Campos que CvLAC no muestra o cuya categoría no se puede mapear con seguridad siguen sin generar `update`.
 - **El `add` de formación complementaria depende del catálogo de CvLAC.** Su buscador de programas académicos solo ofrece los ya registrados para esa institución y ese nivel, y el popup no permite crear uno. Si no hay ninguno, la sección no admite altas — ni desde aquí ni desde la web con ese picker.
-- **El portafolio se lee renderizándolo.** Ya no se parsea el bundle: `fetchPortfolioData` abre un chromium y lee el DOM de `#/resume` y del dashboard. Sigue dependiendo de los nombres de clase del sitio, pero ahora un cambio se ve como listas vacías con warning en el log, no en silencio. `achievements` y `skills` también se leen.
+- **`read_portfolio` se lee renderizando el sitio configurado.** Ya no se parsea el bundle: `fetchPortfolioData` abre un chromium y lee el DOM de `#/resume` y del dashboard. Sigue dependiendo de los nombres de clase del sitio, pero ahora un cambio se ve como listas vacías con warning en el log, no en silencio. `achievements` y `skills` también se leen. Para `diff` y `sync` hay además una entrada JSON normalizada directa, validada por esquema, que no necesita ese sitio.
 - **Los pickers readonly de fecha y municipio se inyectan por JS.** Ya no se pierden valores: el municipio se resuelve por la cascada del popup (su código no es el DANE) y las fechas van en `yyyy-mm-dd`. Ver `docs/cvlac-findings.md`.
 
 ## Siguiente
 
-### Verificación en vivo de la segunda fase de productos
+### Verificación en vivo de la segunda fase de productos (parcial)
 
 La primera fase ya registra artículos, libros, capítulos, tesis, jurados y cinco familias técnicas.
 La segunda fase ya fue explorada en vivo: la ficha de cada producto abre ventanas para coautores,
@@ -51,7 +51,7 @@ estudiantes y elegir su tipo de participación. Los hallazgos y endpoints están
 `docs/cvlac-findings.md`. Los certificados de libros son cargas de archivos separadas del resto de la
 segunda fase y ya se adjuntan desde `update_section`.
 
-La suite CRUD real ya cubre altas, lectura, edición y limpieza de las secciones incluidas en `tests/e2e/live-crud.mjs`; confirma también que CvLAC rechaza editar campos bloqueados en informes técnicos categorizados. La E2E de `complete_product` para coautores, palabras clave, áreas, reconocimientos y estudiantes sigue pendiente por tipo de producto: requiere credenciales y escribe en una cuenta real de CvLAC.
+La suite CRUD real ya cubre altas, lectura, edición y limpieza de las secciones incluidas en `tests/e2e/live-crud.mjs`; confirma también que CvLAC rechaza editar campos bloqueados en informes técnicos categorizados. `tests/e2e/live-complete-product.mjs` prueba en `dry_run` los tipos que ya tengan un registro único. En la prueba de escritura, artículos pasaron las cuatro listas, tesis el vínculo temporal de estudiante y libros palabras clave, áreas y coautores. CvLAC no mostró la acción de reconocimientos en la ficha del libro. El alta de capítulo llegó al envío, pero el portal mostró un error genérico de aplicación y no creó el registro; la prueba limpió el libro asociado. La escritura de capítulos queda pendiente de que CvLAC acepte el formulario.
 
 `complete_product` ya gestiona palabras clave, áreas, coautores y reconocimientos, además de estudiantes
 vinculados en tesis con su tipo de participación. Resuelve catálogos CvLAC, conserva el propietario,
@@ -60,17 +60,19 @@ PDF de libros se validan localmente y se adjuntan durante el alta o edición med
 `certificateCLCDO`/`certificateCLRI`. Fue verificado en vivo con libros temporales; CvLAC no ofrece una
 lectura posterior fiable de los archivos.
 
-### 4. Separar la fuente de datos del motor
+### 4. Separar la fuente de datos del motor — primera etapa lista
 
-Hoy `diff` y `sync` solo leen un portafolio web con una estructura concreta, que casi ningún
-investigador tiene. Si reciben un JSON normalizado de hoja de vida, con esquema publicado, cualquier
-fuente pasa a ser un adaptador: un PDF o Word de la hoja de vida, el dictado en el chat, ORCID, un
-portafolio web o el `portfolio-extra.json` actual. El modelo del cliente puede armar ese JSON casi
-siempre sin código nuevo en el servidor.
+`diff` y `sync` aceptan ahora el objeto `portfolio` con datos normalizados y validan sus secciones
+antes de comparar o escribir. Esto permite al cliente enviar contenido extraído de un PDF o Word, ORCID
+o dictado en el chat. Las listas omitidas se tratan como vacías; `sync` conserva la vista previa por
+defecto y el filtro `sections`. `read_portfolio` y `portfolio-extra.json` siguen disponibles como
+fuente configurada. El contrato independiente está publicado en
+[`docs/normalized-portfolio.schema.json`](docs/normalized-portfolio.schema.json) y una prueba evita que
+se desvíe del validador en tiempo de ejecución.
 
-### 5. Usar el detalle para detectar `update` en proyectos, software y eventos
+### 5. Usar el detalle para detectar `update` en proyectos, software y eventos — listo
 
-`read_cvlac_detail` ya lee la ficha de un ítem; falta que `diff.ts` la use. Entrar al detalle de cada ítem permitiría comparar fechas y tipo, y con eso detectar `update` en esas tres secciones. Cuesta una navegación por ítem; vale la pena solo si esas secciones empiezan a cambiar seguido.
+`diff` aprovecha las columnas legibles de sus listas y hace un recorrido paginado por sección para leer en lote las fichas de nombres coincidentes. Compara proyecto (año de inicio, categorías reconocidas y resumen), software (año, categoría, mes y URL) y evento (fecha de inicio, lugar, ciudad y resumen). Solo propone `update` si el valor de origen y el valor almacenado se pueden leer; no infiere valores ausentes ni convierte categorías desconocidas. Las etiquetas ambiguas no se usan, y coincidencias exactas duplicadas se dejan para decisión humana. Si una ficha no se puede leer, `diff` y el preview de `sync` muestran una advertencia explícita.
 
 ### 6. Sostener el paquete de npm
 
@@ -119,6 +121,15 @@ El repo **ya está público**. Queda lo que sigue pendiente de todos modos.
 - [x] Cambiar el repo a público.
 
 ## Historial
+
+- **2026-12-11 (E2E `complete_product`)** — Añadido un roundtrip opt-in con artículo y tesis temporales, limpieza verificada y adjuntos limitados a catálogos existentes. La lista de tesis usa el encabezado “Trabajo/tutoría dirigida”, que `read_cvlac` no reconocía; se agregó la regresión y el arreglo del alias. En vivo pasaron las cuatro listas del artículo y el vínculo de estudiante de tesis (dry-run, escritura y lectura). El perfil tenía nombres adicionales, por lo que el resolver se ajustó para aceptar solo una coincidencia única que contenga todos los tokens solicitados.
+
+- **2026-12-11 (E2E libros y capítulos)** — La lista de libros usa DataTables sin clases `odd/even` y agrega un índice numérico sin encabezado; `read_cvlac` ahora incluye esas filas y alinea las columnas. El picker de libros escribe en el campo real `cod_libro_otro`, y puede usar un ID `codRh#codProducto` confirmado desde la ficha cuando el buscador todavía no indexó el libro recién creado. En vivo pasaron dry-run, escritura y lectura de palabras clave, áreas y coautores de un libro temporal. CvLAC no ofreció reconocimientos en esa ficha. La creación del capítulo falló con una pantalla genérica de error de aplicación; la limpieza verificó que no quedaron registros temporales. El alta de capítulo requiere nueva revisión contra el portal.
+
+- **2026-12-11 (entrada JSON normalizada)** — `diff` y `sync` reciben un objeto `portfolio` directo,
+  validado antes de comparar o escribir, para usar datos de otras fuentes sin depender de
+  `PORTFOLIO_URL`. Las listas omitidas son vacías, el preview de `sync` sigue activo por defecto y el
+  filtro `sections` sigue disponible. Publicado el JSON Schema y actualizado README/CLAUDE.
 
 - **2026-12-11 (npm 1.0.7 y Glama alineado)** — Publicado `cvlac-mcp@1.0.7` tras actualizar MCP SDK y Zod; `npm audit --omit=dev` queda sin vulnerabilidades. Verificado con 608 pruebas, build, smoke y E2E CRUD real; `formacionComple` se omitió porque el catálogo de CvLAC no ofrecía un programa elegible. En Glama, Sync dejó `4ee0dc6` como último commit; el build test compiló `1.0.7` y respondió `serverInfo.version=1.0.7`. Se publicó Glama release `1.0.9` desde ese build y se conservó `1.0.8` como historial: sus logs mostraban el commit viejo `3efc0c0` y `serverInfo.version=1.0.6`. Los números de release de Glama pueden diferir de la versión npm; validar siempre SHA y versión MCP.
 

@@ -5,6 +5,7 @@ import {
   applyLibro,
   applyPrograma,
   applyRevista,
+  editorialSearchPath,
   parseEditorialOptions,
   parseLibroOptions,
   parseRevistaOptions,
@@ -12,6 +13,7 @@ import {
   pickRevista,
   productAreaLabel,
   resolveProductArea,
+  setLibroRef,
   programaSearchPath,
 } from '../src/tools/pickers.js';
 import type { CatalogueArea } from '../src/tools/areas.js';
@@ -82,11 +84,19 @@ describe('picker writes', () => {
   });
 
   it('writes a reference book and refuses duplicate null fields', async () => {
-    await page.setContent(`<form><input name="txt_nme_libro"><input name="cod_libro_ref"><input name="null" value="9"></form>`);
+    await page.setContent(`<form><input name="txt_nme_libro"><input name="cod_libro_ref"><input name="cod_libro_otro" value="9"></form>`);
     await applyLibro(page, { value: '0000000000#443', codRh: '0000000000', codProducto: '443', label: 'Libro X', kind: 'referencia' });
     expect(await page.$$eval('input', (els) => els.map((e) => (e as HTMLInputElement).value))).toEqual(['Libro X', '443', '']);
-    await page.setContent(`<form><input name="txt_nme_libro"><input name="cod_libro_ref"><input name="null"><input name="null"></form>`);
-    await expect(applyLibro(page, { value: '1#2', codRh: '1', codProducto: '2', label: 'Y', kind: 'otro' })).rejects.toThrow(/null/);
+    await page.setContent(`<form><input name="txt_nme_libro"><input name="cod_libro_ref"><input name="cod_libro_otro"><input name="cod_libro_otro"></form>`);
+    await expect(applyLibro(page, { value: '1#2', codRh: '1', codProducto: '2', label: 'Y', kind: 'otro' })).rejects.toThrow(/cod_libro_otro/);
+  });
+
+  it('uses an explicit owner and product id when CvLAC has not indexed a new book yet', async () => {
+    await page.setContent(`<form><input name="txt_nme_libro"><input name="cod_libro_ref"><input name="cod_libro_otro"></form>`);
+    const report = {};
+    await setLibroRef(page, report, { title: 'Libro temporal', libroId: '0001402041#151' }, async () => '<select></select>');
+    expect(report).toEqual({});
+    expect(await page.$$eval('input', (els) => els.map((e) => (e as HTMLInputElement).value))).toEqual(['Libro temporal', '', '151']);
   });
 
   it('writes publisher and programme fields', async () => {
@@ -102,6 +112,22 @@ describe('picker writes', () => {
     await applyEditorial(page, { value: 'CV123', code: '123', label: 'Otra editorial', kind: 'otra' });
     expect(await page.locator('[name="cod_editorial"]').inputValue()).toBe('');
     expect(await page.locator('[name="cod_editorial_otro"]').inputValue()).toBe('123');
+  });
+
+  it('targets the publisher input and search path selected by publication type', async () => {
+    await page.setContent(`<form>
+      <input id="txt_nme_editorial1" name="txt_nme_editorial" readonly>
+      <input id="txt_nme_editorial2" name="txt_nme_editorial" readonly>
+      <input id="txt_nme_editorial3" name="txt_nme_editorial" readonly>
+      <input name="cod_editorial"><input name="cod_editorial_otro">
+    </form>`);
+    await applyEditorial(page, { value: 'ED5773', code: '5773', label: 'Ediciones X', kind: 'catalogo' }, 'EI');
+    expect(await page.locator('#txt_nme_editorial1').inputValue()).toBe('');
+    expect(await page.locator('#txt_nme_editorial2').inputValue()).toBe('Ediciones X');
+    expect(await page.locator('#txt_nme_editorial3').inputValue()).toBe('');
+    expect(new URL(`https://x${editorialSearchPath('EI')}`).searchParams.get('__text')).toBe('txt_nme_editorial2');
+    expect(new URL(`https://x${editorialSearchPath('BC')}`).searchParams.get('__text')).toBe('txt_nme_editorial3');
+    expect(new URL(`https://x${editorialSearchPath('ED')}`).searchParams.get('__text')).toBe('txt_nme_editorial1');
   });
 });
 

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { chromium, type Browser, type Page } from 'playwright';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
@@ -8,6 +8,8 @@ import { extractDetailFields } from '../src/tools/read-cvlac-detail.js';
 import { findRowActionHref } from '../src/tools/update-section.js';
 import { SECTION_LIST } from '../src/browser/navigation.js';
 import { SECTION_SCHEMAS } from '../src/schemas.js';
+import { session } from '../src/browser/session.js';
+import { readCvlacDetailsTool } from '../src/tools/read-cvlac-detail.js';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'cvlac');
 
@@ -166,6 +168,26 @@ describe('extractDetailFields on a record laid out in caption rows', () => {
     expect(byLabel).not.toHaveProperty('Nombre');
     expect(byLabel).not.toHaveProperty('Título');
   });
+
+  it('recognizes project and event captions needed for field comparison', async () => {
+    await page.setContent(`
+      <table>
+        <tr><td><b>Tipo de proyecto</b></td><td>Investigación y desarrollo</td></tr>
+        <tr><td><b>Resumen del proyecto</b></td><td>Resumen del proyecto de ejemplo</td></tr>
+        <tr><td><b>Lugar del evento</b></td><td>Auditorio de ejemplo</td></tr>
+        <tr><td><b>Resumen del evento</b></td><td>Resumen del evento de ejemplo</td></tr>
+        <tr><td><b>Ciudad del evento</b></td><td>Ciudad de ejemplo</td></tr>
+      </table>`);
+    const byLabel = Object.fromEntries((await extractDetailFields(page)).map((field) => [field.label, field.value]));
+
+    expect(byLabel).toMatchObject({
+      'Tipo de proyecto': 'Investigación y desarrollo',
+      'Resumen del proyecto': 'Resumen del proyecto de ejemplo',
+      'Lugar del evento': 'Auditorio de ejemplo',
+      'Resumen del evento': 'Resumen del evento de ejemplo',
+      'Ciudad del evento': 'Ciudad de ejemplo',
+    });
+  });
 });
 
 describe('finding the Detalles link', () => {
@@ -200,5 +222,117 @@ describe('SECTION_LIST', () => {
 
   it('reads formación by its degree column, not the institution one', () => {
     expect(SECTION_LIST.formacion.matchCellIndex).toBe(5);
+  });
+
+  it('skips the generated DataTables index cell before the book title', () => {
+    expect(SECTION_LIST.libros.matchCellIndex).toBe(1);
+    expect(SECTION_LIST.capitulos.matchCellIndex).toBe(1);
+  });
+});
+
+describe('batched detail reads used by diff', () => {
+  it('walks a section list once and reads each requested detail page', async () => {
+    const batchPage = await browser.newPage();
+    const softwareList = readFileSync(join(FIXTURES, 'software.html'), 'utf8');
+    let listVisits = 0;
+    let detailVisits = 0;
+    await batchPage.route('https://scienti.minciencias.gov.co/cvlac/**', async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith('/EnProdSoftware/all.do')) {
+        listVisits++;
+        await route.fulfill({ status: 200, contentType: 'text/html', body: softwareList });
+      } else if (url.pathname.endsWith('/EnProdSoftware/detalle.do')) {
+        detailVisits++;
+        await route.fulfill({
+          status: 200,
+          contentType: 'text/html',
+          body: '<table><tr><td><b>Sitio web (URL)</b></td><td>https://example.org/software</td></tr></table>',
+        });
+      } else {
+        await route.abort();
+      }
+    });
+    const login = vi.spyOn(session, 'login').mockResolvedValue();
+    const getPage = vi.spyOn(session, 'getPage').mockResolvedValue(batchPage);
+
+    try {
+      const result = await readCvlacDetailsTool('software', [
+        'Biblioteca de Componentes Accesibles',
+        'Simulador de Rutas Urbanas',
+      ]);
+      expect(listVisits).toBe(1);
+      expect(detailVisits).toBe(2);
+      expect(result['biblioteca de componentes accesibles']).toMatchObject({
+        found: true,
+        fields: [{ label: 'Sitio web (URL)', value: 'https://example.org/software' }],
+      });
+    } finally {
+      login.mockRestore();
+      getPage.mockRestore();
+      await batchPage.close().catch(() => undefined);
+    }
+  });
+
+  it('refuses duplicate labels and does not open either record page', async () => {
+    const batchPage = await browser.newPage();
+    let detailVisits = 0;
+    await batchPage.route('https://scienti.minciencias.gov.co/cvlac/**', async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith('/EnProdSoftware/all.do')) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'text/html',
+          body: '<table><tr class="odd"><td>1</td><td>Duplicado</td><td>2024</td><td>Computacional</td><td><a href="/cvlac/EnProdSoftware/detalle.do?id=1">Detalles</a></td></tr><tr class="even"><td>2</td><td>Duplicado</td><td>2023</td><td>Multimedia</td><td><a href="/cvlac/EnProdSoftware/detalle.do?id=2">Detalles</a></td></tr></table>',
+        });
+      } else if (url.pathname.endsWith('/EnProdSoftware/detalle.do')) {
+        detailVisits++;
+        await route.fulfill({ status: 200, contentType: 'text/html', body: '<p>should not open</p>' });
+      } else {
+        await route.abort();
+      }
+    });
+    const login = vi.spyOn(session, 'login').mockResolvedValue();
+    const getPage = vi.spyOn(session, 'getPage').mockResolvedValue(batchPage);
+
+    try {
+      const result = await readCvlacDetailsTool('software', ['Duplicado']);
+      expect(result.duplicado.found).toBe(false);
+      expect(result.duplicado.message).toMatch(/2 filas/);
+      expect(detailVisits).toBe(0);
+    } finally {
+      login.mockRestore();
+      getPage.mockRestore();
+      await batchPage.close().catch(() => undefined);
+    }
+  });
+
+  it('refuses a detail link outside CvLAC before navigating to it', async () => {
+    const batchPage = await browser.newPage();
+    const requestedHosts: string[] = [];
+    batchPage.on('request', (request) => requestedHosts.push(new URL(request.url()).hostname));
+    await batchPage.route('https://scienti.minciencias.gov.co/cvlac/**', async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith('/EnProdSoftware/all.do')) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'text/html',
+          body: '<table><tr class="odd"><td>1</td><td>Software seguro</td><td>2024</td><td>Computacional</td><td><a href="https://evil.example/detail">Detalles</a></td></tr></table>',
+        });
+      } else {
+        await route.abort();
+      }
+    });
+    const login = vi.spyOn(session, 'login').mockResolvedValue();
+    const getPage = vi.spyOn(session, 'getPage').mockResolvedValue(batchPage);
+
+    try {
+      const result = await readCvlacDetailsTool('software', ['Software seguro']);
+      expect(result['software seguro'].found).toBe(false);
+      expect(requestedHosts).toEqual(['scienti.minciencias.gov.co']);
+    } finally {
+      login.mockRestore();
+      getPage.mockRestore();
+      await batchPage.close().catch(() => undefined);
+    }
   });
 });
