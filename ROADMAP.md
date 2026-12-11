@@ -122,6 +122,8 @@ El repo **ya está público**. Queda lo que sigue pendiente de todos modos.
 
 ## Historial
 
+- **2026-12-11 (npm y Glama 1.1.0)** — Publicado `cvlac-mcp@1.1.0` en npm; `latest` apunta a `1.1.0`. El release de Glama se creó desde el build exitoso del commit `285c830`; los logs confirmaron `serverInfo.version=1.1.0`. Glama marca `1.1.0` como Latest y conserva `1.0.8` y `1.0.9` en el historial.
+
 - **2026-12-11 (E2E `complete_product`)** — Añadido un roundtrip opt-in con artículo y tesis temporales, limpieza verificada y adjuntos limitados a catálogos existentes. La lista de tesis usa el encabezado “Trabajo/tutoría dirigida”, que `read_cvlac` no reconocía; se agregó la regresión y el arreglo del alias. En vivo pasaron las cuatro listas del artículo y el vínculo de estudiante de tesis (dry-run, escritura y lectura). El perfil tenía nombres adicionales, por lo que el resolver se ajustó para aceptar solo una coincidencia única que contenga todos los tokens solicitados.
 
 - **2026-12-11 (E2E libros y capítulos)** — La lista de libros usa DataTables sin clases `odd/even` y agrega un índice numérico sin encabezado; `read_cvlac` ahora incluye esas filas y alinea las columnas. El picker de libros escribe en el campo real `cod_libro_otro`, y puede usar un ID `codRh#codProducto` confirmado desde la ficha cuando el buscador todavía no indexó el libro recién creado. En vivo pasaron dry-run, escritura y lectura de palabras clave, áreas y coautores de un libro temporal. CvLAC no ofreció reconocimientos en esa ficha. La creación del capítulo falló con una pantalla genérica de error de aplicación; la limpieza verificó que no quedaron registros temporales. El alta de capítulo requiere nueva revisión contra el portal.
