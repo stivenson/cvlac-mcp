@@ -107,6 +107,7 @@ describe('readFormErrors', () => {
   });
 
   it('captures CvLAC’s modal warning when a categorized product has locked fields', async () => {
+    const notice = 'Los campos vacíos podrán ser actualizados, una vez se ingrese un valor en dichos campos, éstos no podrán ser modificados si el producto ya tiene categoría y el campo hace parte del listado de datos no modificables.';
     await page.setContent(`
       <div role="dialog">
         Los campos vacíos podrán ser actualizados, una vez se ingrese un valor en dichos campos,
@@ -114,7 +115,12 @@ describe('readFormErrors', () => {
         del listado de datos no modificables.
       </div>
     `);
-    expect((await readFormErrors(page)).join(' ')).toContain('datos no modificables');
+    expect(await readFormErrors(page)).toEqual([notice]);
+  });
+
+  it('does not treat unrelated mentions of modification as a CvLAC field-lock error', async () => {
+    await page.setContent('<div>Este producto se puede modificar desde el listado.</div>');
+    expect(await readFormErrors(page)).toEqual([]);
   });
 
   it('does not repeat the same message twice', async () => {

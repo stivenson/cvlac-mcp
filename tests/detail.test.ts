@@ -145,6 +145,12 @@ describe('extractDetailFields on a record laid out in caption rows', () => {
     expect(byLabel).toMatchObject({ Municipio: 'Cúcuta', País: 'Colombia' });
   });
 
+  it('does not split a value that starts with an inline caption without a separator', async () => {
+    await page.setContent('<table><tr><td>MunicipioCúcuta</td></tr></table>');
+
+    expect(await extractDetailFields(page)).toEqual([]);
+  });
+
   it('keeps compound labels intact instead of splitting on a generic prefix', async () => {
     await page.setContent(`
       <table><tr>

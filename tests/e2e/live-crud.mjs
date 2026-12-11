@@ -50,7 +50,7 @@ function isExpectedCvLacModificationBlock(result) {
 /**
  * `add` is the item created; `update` is the same item with one field changed —
  * the label must stay identical, because that is how update/delete find the row.
- * `evidence` is the value that must show up on the record page afterwards.
+ * `evidence` identifies the exact list field or record-page label to verify.
  */
 const PLAN = {
   demasTrabajos: {
@@ -65,7 +65,7 @@ const PLAN = {
     },
     // The list shows the year, so the edit is visible without the record page.
     update: { year: '2025' },
-    evidence: '2025',
+    evidence: { key: 'year', value: '2025' },
   },
   formacionComple: {
     labelField: 'degree',
@@ -83,7 +83,7 @@ const PLAN = {
       startMonth: '3',
     },
     update: { period: '2019 - 2020' },
-    evidence: '2020',
+    evidence: { key: 'period', value: '2020' },
   },
   idiomas: {
     labelField: 'language',
@@ -99,7 +99,7 @@ const PLAN = {
       listen: 'Bueno',
     },
     update: { read: 'Deficiente' },
-    evidence: '"read":"Deficiente"',
+    evidence: { key: 'read', value: 'Deficiente' },
   },
   lineas: {
     labelField: 'name',
@@ -131,7 +131,7 @@ const PLAN = {
       period: '2019 - 2021',
     },
     update: { period: '2019 - 2022' },
-    evidence: '2022',
+    evidence: { key: 'period', value: '2022' },
   },
   experiencia: {
     labelField: 'company',
@@ -144,7 +144,7 @@ const PLAN = {
     ],
     add: { company: '', role: 'Prueba automatizada', period: '2019 - 2020' },
     update: { period: '2019 - 2021' },
-    evidence: '2021',
+    evidence: { key: 'period', value: '2021' },
   },
   cursos: {
     labelField: 'name',
@@ -155,13 +155,13 @@ const PLAN = {
       lugar: 'Prueba automatizada',
     },
     update: { date: '2025-03' },
-    evidence: '2025',
+    evidence: { key: 'date', value: '2025' },
   },
   reconocimientos: {
     labelField: 'title',
     add: { title: `${TAG} Reconocimiento`, year: '2024', month: '5', ambito: 'N' },
     update: { year: '2025' },
-    evidence: '2025',
+    evidence: { key: 'year', value: '2025' },
   },
   proyectos: {
     labelField: 'title',
@@ -175,7 +175,7 @@ const PLAN = {
     // The project record page shows the summary and never the dates, so the
     // edit has to land somewhere it can be read back.
     update: { description: 'Ítem de prueba creado por la suite e2e de cvlac-mcp. Editado para verificar.' },
-    evidence: 'Editado para verificar',
+    evidence: { label: 'Resumen', value: 'Editado para verificar' },
   },
   software: {
     labelField: 'name',
@@ -188,7 +188,7 @@ const PLAN = {
       description: 'Ítem de prueba creado por la suite e2e de cvlac-mcp. Se borra al terminar.',
     },
     update: { year: '2025' },
-    evidence: '2025',
+    evidence: { label: 'Año', value: '2025' },
   },
   eventos: {
     labelField: 'name',
@@ -209,7 +209,7 @@ const PLAN = {
     // The evento record page shows no dates at all, so the edit has to land on
     // something it does display.
     update: { lugar: 'Prueba automatizada (editado)' },
-    evidence: 'Prueba automatizada (editado)',
+    evidence: { label: 'Lugar del evento', value: 'Prueba automatizada (editado)' },
   },
   articulos: {
     labelField: 'title',
@@ -228,7 +228,7 @@ const PLAN = {
       url: 'https://example.org/zz-prueba-mcp-articulo',
     },
     update: { year: '2025' },
-    evidence: '2025',
+    evidence: { label: 'Año', value: '2025' },
   },
   informesTecnicos: {
     labelField: 'title',
@@ -243,7 +243,7 @@ const PLAN = {
       proyectoId: '10',
     },
     update: { paginas: '3' },
-    evidence: '3',
+    evidence: null,
     // CvLAC shows a warning that categorized technical reports lock some
     // fields; the E2E confirms our tool reports that refusal, not false success.
     updateExpected: 'blocked',
@@ -261,7 +261,7 @@ const PLAN = {
       contrato: `${TAG} contrato`,
     },
     update: { contrato: `${TAG} contrato EDITADO` },
-    evidence: 'EDITADO',
+    evidence: { label: 'Número del contrato de la consultoría', value: 'EDITADO' },
   },
 };
 
@@ -309,6 +309,13 @@ function present(labels, label) {
 function fieldsToText(detail) {
   if (!detail?.fields) return detail?.text ?? '';
   return detail.fields.map((f) => `${f.label}=${f.value}`).join(' | ');
+}
+
+function hasExpectedEvidence(detail, row, evidence) {
+  if (!evidence) return false;
+  if (evidence.key) return norm(row?.[evidence.key]).includes(norm(evidence.value));
+  const field = detail?.fields?.find((candidate) => norm(candidate.label) === norm(evidence.label));
+  return norm(field?.value).includes(norm(evidence.value));
 }
 
 const results = [];
@@ -520,16 +527,18 @@ async function runSection(client, section) {
     const textBefore = fieldsToText(detailAfterAdd);
     const detailAfterText = fieldsToText(detailAfterUpdate);
     const textAfter = `${detailAfterText}${rowText ? ` | lista: ${rowText}` : ''}`;
-    const hasEvidence = plan.evidence !== null && textAfter.includes(plan.evidence);
+    const hasEvidence = hasExpectedEvidence(detailAfterUpdate, rowAfterUpdate, plan.evidence);
+    const evidenceName = plan.evidence?.label ?? plan.evidence?.key ?? 'campo';
+    const evidenceValue = plan.evidence?.value ?? '';
     record(
       section,
       'update verificado',
-      plan.evidence === null
+      plan.evidence === null && !expectedBlockedUpdate
         ? null
         : expectedBlockedUpdate
           ? blockedByCvLac && !hasEvidence && detailAfterText === textBefore
           : hasEvidence && textAfter !== textBefore,
-      plan.evidence === null
+      plan.evidence === null && !expectedBlockedUpdate
         ? 'sin verificación: CvLAC no expone el campo editado en lista ni ficha'
         : expectedBlockedUpdate
           ? blockedByCvLac && !hasEvidence && detailAfterText === textBefore
@@ -537,9 +546,9 @@ async function runSection(client, section) {
             : `no confirmé el rechazo de CvLAC por campo no modificable o el registro cambió: ${textAfter.slice(0, 300)}`
         : hasEvidence
           ? textAfter === textBefore
-            ? `"${plan.evidence}" está presente pero la ficha no cambió`
-            : `"${plan.evidence}" quedó guardado`
-          : `"${plan.evidence}" NO aparece en la ficha: ${textAfter.slice(0, 300)}`,
+            ? `"${evidenceName}=${evidenceValue}" está presente pero la ficha no cambió`
+            : `"${evidenceName}=${evidenceValue}" quedó guardado`
+          : `"${evidenceName}=${evidenceValue}" no aparece en el campo esperado: ${textAfter.slice(0, 300)}`,
       { textBefore: textBefore.slice(0, 600), textAfter: textAfter.slice(0, 600) }
     );
   } finally {

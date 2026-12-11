@@ -65,7 +65,11 @@ function inlineDetail(cell: DetailCellSnapshot): { label: string; value: string 
   if (DETAIL_LABELS.has(normalizedDetailLabel(text))) return null;
   for (const label of [...INLINE_TEXT_LABELS].sort((a, b) => b.length - a.length)) {
     if (text.slice(0, label.length).toLowerCase() !== label) continue;
-    const remainder = text.slice(label.length).replace(/^\s*:?\s*/, '');
+    const suffix = text.slice(label.length);
+    // Require a visible separator so a value that merely starts with a caption
+    // (for example, "MunicipioCúcuta") is not split into a fabricated pair.
+    if (!/^(?:\s+|\s*:\s*)/.test(suffix)) continue;
+    const remainder = suffix.replace(/^\s*:?\s*/, '');
     if (remainder) return { label: text.slice(0, label.length).replace(/\s*:?\s*$/, ''), value: remainder };
   }
   return null;
