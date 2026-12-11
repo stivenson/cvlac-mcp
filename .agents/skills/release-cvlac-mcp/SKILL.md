@@ -18,8 +18,11 @@ Use this skill from the `cvlac-mcp` repository. Keep a package release, a Glama 
 
 - Update `package.json` and the root version in `package-lock.json` together, and commit the release change to the intended branch.
 - Run `npm run build` and `npm test`. The package's `prepublishOnly` repeats both checks during `npm publish`.
+- Confirm the active npm identity with `npm whoami`. If the session is authenticated, try plain `npm publish` first: an already-authenticated session may publish without an OTP, so do not add `--otp` by default.
+- If npm explicitly returns `EOTP`, a current authenticator code may be required for that publish attempt. Never ask the user to share the code in chat; have them enter it locally or complete the publish in their own authenticated terminal. A `401` means the session needs authentication, not an OTP retry.
 - Publish only after the package contents and version are reviewed. npm may require interactive 2FA or a suitably configured trusted publisher/token; do not expose credentials in logs.
 - Verify the exact version with `npm view cvlac-mcp@<version> version dist.tarball` after publishing.
+- If the registry still returns `404` or the old dist-tag immediately after a successful publish, wait a couple of minutes and query again before diagnosing failure; do not bump the version because of propagation delay.
 
 ## Glama
 

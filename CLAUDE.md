@@ -138,3 +138,9 @@ opciones seleccionadas en vez de confiar en el `forma_onsubmit()` de la página.
 - Para cambios de scraping/formularios usa `inspect_form` (lista inputs, selects con sus opciones y marca los campos con `*`) y `screenshot`, o navega en vivo y compara contra `docs/cvlac-findings.md`.
 - Antes de aplicar cambios reales al CvLAC, `sync()` ya es preview por defecto; usa `sync({ dry_run: false })` solo después de revisar el informe. Para validar una ruta de escritura, prueba reversible en reconocimientos: `add` de un ítem TEST → repetir el `add` (debe dar `needs_confirmation`) → `update` → `delete`.
 - La E2E CRUD vive en `tests/e2e/live-crud.mjs` (`CVLAC_E2E=1 npm run test:e2e:live`). **Escribe en el CvLAC real**: exige `CVLAC_E2E=1`, marca los registros con `ZZ PRUEBA MCP`, los elimina en `finally` y reporta lo que no pudo limpiar. Antes requiere `npm run build`; el cliente habla por stdio con `dist/index.js`. El subtest de perfil omite la escritura del texto si empieza vacío, porque CvLAC no permite volver a guardarlo vacío. Los campos que CvLAC no muestra en lista ni ficha quedan como no verificables.
+
+## Publicación en npm
+
+- Comprueba la cuenta con `npm whoami`. Si la sesión ya está autenticada, prueba `npm publish` sin `--otp`: puede publicar sin pedir un código. No añadas OTP preventivamente.
+- Solo si npm responde `EOTP`, hace falta introducir un código 2FA para ese intento. No pidas al usuario que comparta el código por chat; debe ingresarlo localmente. Un `401` requiere autenticar la sesión.
+- Después de publicar, verifica con `npm view cvlac-mcp@<version> version dist.tarball`. Si el registro todavía devuelve 404 o muestra la versión previa, espera un par de minutos y repite; no incrementes la versión por retraso de propagación.

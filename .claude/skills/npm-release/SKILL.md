@@ -69,7 +69,11 @@ Esto actualiza la versión, crea el commit y crea el tag. Si ya se ejecutó, ver
 
 ## Publicación y verificación
 
-Con autorización explícita para publicar:
+Con autorización explícita para publicar, confirma primero la cuenta (`npm whoami`). Si la sesión ya está autenticada, intenta `npm publish` sin `--otp`: en una sesión activa puede no hacer falta el código. No añadas OTP preventivamente.
+
+Si npm responde explícitamente `EOTP`, el intento requiere 2FA. No pidas ni expongas el código en el chat; pide al usuario que lo introduzca localmente o que ejecute la publicación desde su terminal autenticada. Un `401` indica que falta autenticación, no que haga falta OTP.
+
+Con el acceso verificado:
 
 ```bash
 npm publish
@@ -84,4 +88,4 @@ Comprueba el resultado:
 npm view cvlac-mcp version dist-tags
 ```
 
-Si npm todavía muestra la versión anterior justo después de publicar, espera brevemente y repite la consulta. Una versión local nueva junto con una versión remota vieja significa que aún falta `npm publish`, no que haya que crear otra versión.
+Si npm todavía muestra la versión anterior o responde 404 justo después de publicar, espera un par de minutos y repite la consulta para dar tiempo a la propagación. Una demora del registro no justifica crear otra versión.
