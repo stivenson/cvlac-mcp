@@ -8,6 +8,123 @@ import type { CvLACSectionName, CvLACDetail, CvLACDetailField } from '../types.j
 
 const log = createLogger('read-detail');
 
+interface DetailCellSnapshot {
+  tagName: string;
+  className: string;
+  text: string;
+  boldText: string;
+  beforeBold: string;
+  afterBold: string;
+}
+
+type DetailTableSnapshot = DetailCellSnapshot[][][];
+
+const DETAIL_LABELS = new Set(
+  [
+    'año', 'año(*)', 'mes', 'municipio', 'ciudad', 'país(*)', 'sitio web (url)', 'doi', 'ámbito',
+    'nombre', 'nombre del producto', 'tipo de producto', 'tipo de software', 'tipo de evento',
+    'participación de los autores', 'duración(semanas)', 'disponibilidad', 'fecha inicio',
+    'fecha fin', 'institución', 'editorial', 'isbn', 'issn', 'volumen', 'fascículo',
+    'idioma', 'lugar', 'resumen', 'descripción', 'título', 'título del proyecto',
+    'nombre del libro', 'nombre del software', 'nombre comercial del producto',
+    'nombre del reconocimiento', 'nombre del informe', 'nombre de la consultoría',
+    'título del artículo', 'institución que otorgó el reconocimiento',
+    'institución en la cual prestó el servicio',
+  ].map((label) => label.toLowerCase())
+);
+
+// Plain same-cell labels are inherently ambiguous with labels such as
+// "Nombre Comercial del producto". Only split the concise captions observed
+// in this layout; full labels and other same-cell cases must be bold or tagged.
+const INLINE_TEXT_LABELS = new Set(['municipio', 'ciudad', 'doi', 'año', 'mes', 'país(*)', 'sitio web (url)']);
+
+function cleanDetailText(value: string | null | undefined): string {
+  return (value ?? '').replace(/\s+/g, ' ').trim();
+}
+
+function normalizedDetailLabel(value: string): string {
+  return cleanDetailText(value).replace(/\s*:\s*$/, '').toLowerCase();
+}
+
+function isDetailCaption(cell: DetailCellSnapshot): boolean {
+  const label = normalizedDetailLabel(cell.text);
+  return cell.tagName === 'TH' || cell.className.split(/\s+/).includes('celdaEtiqueta') ||
+    (!!cell.boldText && cleanDetailText(cell.boldText) === cleanDetailText(cell.text)) ||
+    DETAIL_LABELS.has(label);
+}
+
+function inlineDetail(cell: DetailCellSnapshot): { label: string; value: string } | null {
+  if (cell.tagName === 'TH' || cell.className.split(/\s+/).includes('celdaEtiqueta')) return null;
+  if (cell.boldText && cleanDetailText(cell.boldText) !== cleanDetailText(cell.text)) {
+    const value = cleanDetailText(`${cell.beforeBold} ${cell.afterBold}`);
+    if (value) return { label: cell.boldText, value };
+  }
+  if (cell.boldText && cleanDetailText(cell.boldText) === cleanDetailText(cell.text)) return null;
+
+  const text = cleanDetailText(cell.text);
+  if (DETAIL_LABELS.has(normalizedDetailLabel(text))) return null;
+  for (const label of [...INLINE_TEXT_LABELS].sort((a, b) => b.length - a.length)) {
+    if (text.slice(0, label.length).toLowerCase() !== label) continue;
+    const suffix = text.slice(label.length);
+    // Require a visible separator so a value that merely starts with a caption
+    // (for example, "MunicipioCúcuta") is not split into a fabricated pair.
+    if (!/^(?:\s+|\s*:\s*)/.test(suffix)) continue;
+    const remainder = suffix.replace(/^\s*:?\s*/, '');
+    if (remainder) return { label: text.slice(0, label.length).replace(/\s*:?\s*$/, ''), value: remainder };
+  }
+  return null;
+}
+
+/**
+ * Parse CvLAC's label/value tables from a serializable DOM snapshot. Keeping
+ * this work outside Playwright's page callback also makes it safe under `tsx`:
+ * esbuild's dev transform must not inject `__name` helpers into code sent to
+ * the browser.
+ */
+export function parseDetailTables(tables: DetailTableSnapshot): CvLACDetailField[] {
+  const out: CvLACDetailField[] = [];
+  const add = (label: string, value: string): void => {
+    const cleanLabel = cleanDetailText(label).replace(/\s*:\s*$/, '');
+    const cleanValue = cleanDetailText(value);
+    if (cleanLabel && cleanLabel.length <= 120 && cleanValue) out.push({ label: cleanLabel, value: cleanValue });
+  };
+
+  for (const rows of tables) {
+    for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+      const cells = rows[rowIndex];
+      const inline = cells.map(inlineDetail);
+      if (inline.some(Boolean)) {
+        for (const pair of inline) if (pair) add(pair.label, pair.value);
+        continue;
+      }
+
+      const captions = cells.map(isDetailCaption);
+      const captionCount = captions.filter(Boolean).length;
+      const captionRow = captionCount > 0 &&
+        cells.every((cell, index) => captions[index] || cleanDetailText(cell.text) === '');
+
+      // Captions and values are on separate rows. This covers both the bold
+      // current layout and older tables whose plain-text headers lost <b>.
+      if (captionRow) {
+        const values = rows[rowIndex + 1] ?? [];
+        if (values.length === cells.length && values.every((cell) => !isDetailCaption(cell))) {
+          for (let index = 0; index < cells.length; index++) {
+            if (captions[index]) add(cells[index].text, values[index].text);
+          }
+          rowIndex++;
+        }
+        continue;
+      }
+
+      // Other records put each caption beside its value on the same row.
+      for (let index = 0; index + 1 < cells.length; index += 2) {
+        if (isDetailCaption(cells[index])) add(cells[index].text, cells[index + 1].text);
+      }
+    }
+  }
+  return out;
+}
+
 /**
  * Reads the label/value pairs of a CvLAC record page.
  *
@@ -17,73 +134,40 @@ const log = createLogger('read-detail');
  * text, which is more useful than an empty object.
  */
 export async function extractDetailFields(page: Page): Promise<CvLACDetailField[]> {
-  return page.$$eval('table', (tables) => {
-    const clean = (s: string | null | undefined): string =>
-      (s ?? '').replace(/\s+/g, ' ').trim();
-
-    /** A caption is a cell whose whole text is bold — how CvLAC marks them. */
-    const isCaption = (cell: Element): boolean => {
-      const bold = cell.querySelector('b, strong');
-      if (!bold) return false;
-      const text = clean(cell.textContent);
-      return text.length > 0 && clean(bold.textContent) === text;
-    };
-
-    const ownCells = (row: Element): Element[] =>
-      Array.from(row.children).filter((c) => c.tagName === 'TD' || c.tagName === 'TH');
-
-    const out: Array<{ label: string; value: string }> = [];
-
-    const add = (label: string, value: string): void => {
-      // A caption is a short one, not a paragraph; this drops layout rows that
-      // happen to hold two cells of prose.
-      if (!label || label.length > 120 || !value) return;
-      out.push({ label: label.replace(/\s*:\s*$/, ''), value });
-    };
-
-    for (const table of tables) {
-      // Only the rows this table owns: a nested table's rows belong to it, and
-      // are visited when the loop reaches that table.
-      const rows = Array.from(table.querySelectorAll(':scope > tr, :scope > tbody > tr'));
-
-      for (let r = 0; r < rows.length; r++) {
-        const cells = ownCells(rows[r]);
-        if (cells.length === 0) continue;
-
-        const captionAt = cells.map(isCaption);
-        const captionCount = captionAt.filter(Boolean).length;
-        // CvLAC pads these rows with empty cells between the captions, so a
-        // caption row is one where everything that is not a caption is blank.
-        const onlyCaptionsAndSpacers =
-          captionCount > 0 &&
-          cells.every((cell, i) => captionAt[i] || clean(cell.textContent) === '');
-
-        // Layout A — a row of captions, their values on the row below. Used by
-        // cursos, software and eventos, including for a caption that takes up
-        // the whole row on its own.
-        if (onlyCaptionsAndSpacers) {
-          const below = rows[r + 1] ? ownCells(rows[r + 1]) : [];
-          if (below.length === cells.length && below.every((c) => !isCaption(c))) {
-            for (let i = 0; i < cells.length; i++) {
-              if (!captionAt[i]) continue;
-              add(clean(cells[i].textContent), clean(below[i].textContent));
+  const tables = await page.$$eval('table', (elements) =>
+    elements.map((table) =>
+      Array.from(table.querySelectorAll(':scope > tr, :scope > tbody > tr')).map((row) =>
+        Array.from(row.children)
+          .filter((cell) => cell.tagName === 'TD' || cell.tagName === 'TH')
+          .map((cell) => {
+            const clone = cell.cloneNode(true) as Element;
+            clone.querySelectorAll('table').forEach((nested) => nested.remove());
+            const bold = clone.querySelector('b, strong');
+            let beforeBold = '';
+            let afterBold = '';
+            if (bold) {
+              const before = clone.ownerDocument.createRange();
+              before.selectNodeContents(clone);
+              before.setEndBefore(bold);
+              beforeBold = before.toString();
+              const after = clone.ownerDocument.createRange();
+              after.selectNodeContents(clone);
+              after.setStartAfter(bold);
+              afterBold = after.toString();
             }
-            r++; // that row was the values; do not read it again
-          }
-          continue;
-        }
-
-        // Layout B — caption and value side by side on the same row. Used by
-        // reconocimientos, experiencia and formación.
-        if (cells.length >= 2 && cells.length % 2 === 0) {
-          for (let i = 0; i < cells.length; i += 2) {
-            add(clean(cells[i].textContent), clean(cells[i + 1].textContent));
-          }
-        }
-      }
-    }
-    return out;
-  });
+            return {
+              tagName: cell.tagName,
+              className: cell.className,
+              text: clone.textContent ?? '',
+              boldText: bold?.textContent ?? '',
+              beforeBold,
+              afterBold,
+            };
+          })
+      )
+    )
+  );
+  return parseDetailTables(tables);
 }
 
 /** The record page's own text, for sections whose layout has no pairable rows. */

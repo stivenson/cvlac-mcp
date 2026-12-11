@@ -97,6 +97,17 @@ describe('eventoSchema', () => {
     expect(eventoSchema.safeParse({ name: 'Congreso', startDate: '10/05/2024' }).success).toBe(true);
     expect(eventoSchema.safeParse({ name: 'Congreso', startDate: '2024-05-10' }).success).toBe(false);
   });
+
+  it('accepts an explicit CvLAC institution id to disambiguate duplicate names', () => {
+    expect(
+      eventoSchema.safeParse({
+        name: 'Congreso',
+        startDate: '10/05/2024',
+        institution: 'Universidad de los Andes',
+        institucionId: '663',
+      }).success
+    ).toBe(true);
+  });
 });
 
 describe('projectSchema', () => {

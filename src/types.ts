@@ -110,6 +110,8 @@ export interface EventoCientificoItem {
   ambito?: 'N' | 'I' | 'R'; // Nacional | Internacional | Regional
   rol?: 'PO' | 'PM' | 'OR' | 'AS'; // Ponente | Ponente magistral | Organizador | Asistente
   institution?: string;
+  /** CvLAC institution id when the catalogue has duplicate institution names. */
+  institucionId?: string;
   resumen?: string;
 }
 

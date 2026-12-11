@@ -263,6 +263,14 @@ export async function readFormErrors(page: Page): Promise<string[]> {
         if (text.length > 3 && text.length < 300) seen.add(text);
       }
     }
+    // Categorized technical products show this modal instead of a red Struts
+    // error. Preserve its specific refusal so callers can distinguish CvLAC's
+    // locked fields from a timeout or an unrelated validation failure.
+    const bodyText = (document.body?.innerText ?? '').replace(/\s+/g, ' ').trim();
+    const lockedNotice = bodyText.match(
+      /Los campos vac[ií]os podr[aá]n ser actualizados.{0,240}?datos no modificables\.?/i
+    );
+    if (lockedNotice) seen.add(lockedNotice[0]);
     return Array.from(seen).slice(0, 10);
   });
 }
@@ -886,7 +894,7 @@ async function fillEvento(page: Page, ev: EventoCientificoItem, report: FillRepo
   await humanDelay(200, 400);
 
   if (ev.institution) {
-    await setInstitucion(page, report, ev.institution);
+    await setInstitucion(page, report, ev.institution, ev.institucionId);
     await humanDelay(200, 400);
   }
 

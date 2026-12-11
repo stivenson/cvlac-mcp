@@ -18,7 +18,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Playwright 1.59.1 does not ship Chromium for Ubuntu 26.04 yet.
+        os: [ubuntu-24.04, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
 
@@ -38,6 +39,9 @@ jobs:
         run: node dist/index.js install-browser
 
       - run: npm test
+
+      # Exercises Playwright callbacks after esbuild/tsx transforms them.
+      - run: npm run test:e2e:dev
 
       - name: smoke
         run: node scripts/smoke.mjs --browser
@@ -114,7 +118,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-24.04, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
         with:

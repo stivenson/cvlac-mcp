@@ -39,12 +39,18 @@ const TAG = 'ZZ PRUEBA MCP';
 const argSections = process.argv.find((a) => a.startsWith('--sections='));
 const only = argSections ? argSections.split('=')[1].split(',').map((s) => s.trim()) : null;
 
+function isExpectedCvLacModificationBlock(result) {
+  return result?.status === 'failed' &&
+    /^Form validation failed updating ".+":/i.test(result.message ?? '') &&
+    /datos no modificables/i.test(result.message ?? '');
+}
+
 // ── What to write in each section ────────────────────────────────────────────
 
 /**
  * `add` is the item created; `update` is the same item with one field changed —
  * the label must stay identical, because that is how update/delete find the row.
- * `evidence` is the value that must show up on the record page afterwards.
+ * `evidence` identifies the exact list field or record-page label to verify.
  */
 const PLAN = {
   demasTrabajos: {
@@ -59,7 +65,7 @@ const PLAN = {
     },
     // The list shows the year, so the edit is visible without the record page.
     update: { year: '2025' },
-    evidence: '2025',
+    evidence: { key: 'year', value: '2025' },
   },
   formacionComple: {
     labelField: 'degree',
@@ -77,7 +83,7 @@ const PLAN = {
       startMonth: '3',
     },
     update: { period: '2019 - 2020' },
-    evidence: '2020',
+    evidence: { key: 'period', value: '2020' },
   },
   idiomas: {
     labelField: 'language',
@@ -93,7 +99,7 @@ const PLAN = {
       listen: 'Bueno',
     },
     update: { read: 'Deficiente' },
-    evidence: '"read":"Deficiente"',
+    evidence: { key: 'read', value: 'Deficiente' },
   },
   lineas: {
     labelField: 'name',
@@ -103,7 +109,9 @@ const PLAN = {
       objective: 'Objeto de prueba escrito por la suite e2e.',
     },
     update: { objective: 'Objeto de prueba EDITADO por la suite e2e.' },
-    evidence: 'EDITADO',
+    // The detail page exposes only the list links; neither view returns the
+    // objective field, so the update cannot be read back automatically.
+    evidence: null,
   },
   formacion: {
     labelField: 'degree',
@@ -123,7 +131,7 @@ const PLAN = {
       period: '2019 - 2021',
     },
     update: { period: '2019 - 2022' },
-    evidence: '2022',
+    evidence: { key: 'period', value: '2022' },
   },
   experiencia: {
     labelField: 'company',
@@ -136,7 +144,7 @@ const PLAN = {
     ],
     add: { company: '', role: 'Prueba automatizada', period: '2019 - 2020' },
     update: { period: '2019 - 2021' },
-    evidence: '2021',
+    evidence: { key: 'period', value: '2021' },
   },
   cursos: {
     labelField: 'name',
@@ -147,13 +155,13 @@ const PLAN = {
       lugar: 'Prueba automatizada',
     },
     update: { date: '2025-03' },
-    evidence: '2025',
+    evidence: { key: 'date', value: '2025' },
   },
   reconocimientos: {
     labelField: 'title',
     add: { title: `${TAG} Reconocimiento`, year: '2024', month: '5', ambito: 'N' },
     update: { year: '2025' },
-    evidence: '2025',
+    evidence: { key: 'year', value: '2025' },
   },
   proyectos: {
     labelField: 'title',
@@ -167,7 +175,7 @@ const PLAN = {
     // The project record page shows the summary and never the dates, so the
     // edit has to land somewhere it can be read back.
     update: { description: 'Ítem de prueba creado por la suite e2e de cvlac-mcp. Editado para verificar.' },
-    evidence: 'Editado para verificar',
+    evidence: { label: 'Resumen', value: 'Editado para verificar' },
   },
   software: {
     labelField: 'name',
@@ -180,7 +188,7 @@ const PLAN = {
       description: 'Ítem de prueba creado por la suite e2e de cvlac-mcp. Se borra al terminar.',
     },
     update: { year: '2025' },
-    evidence: '2025',
+    evidence: { label: 'Año', value: '2025' },
   },
   eventos: {
     labelField: 'name',
@@ -195,12 +203,13 @@ const PLAN = {
       ambito: 'N',
       rol: 'PO',
       institution: 'Universidad de los Andes',
+      institucionId: '663',
       resumen: 'Ítem de prueba creado por la suite e2e de cvlac-mcp. Se borra al terminar.',
     },
     // The evento record page shows no dates at all, so the edit has to land on
     // something it does display.
     update: { lugar: 'Prueba automatizada (editado)' },
-    evidence: 'Prueba automatizada (editado)',
+    evidence: { label: 'Lugar del evento', value: 'Prueba automatizada (editado)' },
   },
   articulos: {
     labelField: 'title',
@@ -218,8 +227,8 @@ const PLAN = {
       doi: '10.1234/zz-prueba-mcp-articulo',
       url: 'https://example.org/zz-prueba-mcp-articulo',
     },
-    update: { fasciculo: '99' },
-    evidence: '99',
+    update: { year: '2025' },
+    evidence: { label: 'Año', value: '2025' },
   },
   informesTecnicos: {
     labelField: 'title',
@@ -234,7 +243,10 @@ const PLAN = {
       proyectoId: '10',
     },
     update: { paginas: '3' },
-    evidence: '3',
+    evidence: null,
+    // CvLAC shows a warning that categorized technical reports lock some
+    // fields; the E2E confirms our tool reports that refusal, not false success.
+    updateExpected: 'blocked',
   },
   consultorias: {
     labelField: 'title',
@@ -246,9 +258,10 @@ const PLAN = {
       yearEnd: '2024',
       monthEnd: '4',
       duracion: '1',
+      contrato: `${TAG} contrato`,
     },
-    update: { duracion: '2' },
-    evidence: '2',
+    update: { contrato: `${TAG} contrato EDITADO` },
+    evidence: { label: 'Número del contrato de la consultoría', value: 'EDITADO' },
   },
 };
 
@@ -296,6 +309,13 @@ function present(labels, label) {
 function fieldsToText(detail) {
   if (!detail?.fields) return detail?.text ?? '';
   return detail.fields.map((f) => `${f.label}=${f.value}`).join(' | ');
+}
+
+function hasExpectedEvidence(detail, row, evidence) {
+  if (!evidence) return false;
+  if (evidence.key) return norm(row?.[evidence.key]).includes(norm(evidence.value));
+  const field = detail?.fields?.find((candidate) => norm(candidate.label) === norm(evidence.label));
+  return norm(field?.value).includes(norm(evidence.value));
 }
 
 const results = [];
@@ -471,13 +491,23 @@ async function runSection(client, section) {
     const updated = await step(section, 'update', () =>
       call(client, 'update_section', { section, action: 'update', data: updateData })
     );
+    const expectedBlockedUpdate = plan.updateExpected === 'blocked';
+    const blockedByCvLac = expectedBlockedUpdate && isExpectedCvLacModificationBlock(updated);
     record(
       section,
       'update',
       // `unverified` means the write went out and CvLAC never confirmed it —
       // the next step decides, so it is not counted as a failure here.
-      updated?.status === 'unverified' ? null : updated?.status === 'ok',
-      updated?.message ?? updated?.raw ?? 'sin respuesta',
+      expectedBlockedUpdate
+        ? blockedByCvLac
+        : updated?.status === 'unverified'
+          ? null
+          : updated?.status === 'ok',
+      expectedBlockedUpdate
+        ? blockedByCvLac
+          ? `bloqueado por CvLAC como se esperaba: ${updated.message}`
+          : `esperaba rechazo de CvLAC por campo no modificable y obtuve "${updated?.status}": ${updated?.message ?? ''}`
+        : updated?.message ?? updated?.raw ?? 'sin respuesta',
       updated
     );
 
@@ -495,17 +525,30 @@ async function runSection(client, section) {
     );
     const rowText = rowAfterUpdate ? JSON.stringify(rowAfterUpdate) : '';
     const textBefore = fieldsToText(detailAfterAdd);
-    const textAfter = `${fieldsToText(detailAfterUpdate)}${rowText ? ` | lista: ${rowText}` : ''}`;
-    const hasEvidence = textAfter.includes(plan.evidence);
+    const detailAfterText = fieldsToText(detailAfterUpdate);
+    const textAfter = `${detailAfterText}${rowText ? ` | lista: ${rowText}` : ''}`;
+    const hasEvidence = hasExpectedEvidence(detailAfterUpdate, rowAfterUpdate, plan.evidence);
+    const evidenceName = plan.evidence?.label ?? plan.evidence?.key ?? 'campo';
+    const evidenceValue = plan.evidence?.value ?? '';
     record(
       section,
       'update verificado',
-      hasEvidence && textAfter !== textBefore,
-      hasEvidence
-        ? textAfter === textBefore
-          ? `"${plan.evidence}" está presente pero la ficha no cambió`
-          : `"${plan.evidence}" quedó guardado`
-        : `"${plan.evidence}" NO aparece en la ficha: ${textAfter.slice(0, 300)}`,
+      plan.evidence === null && !expectedBlockedUpdate
+        ? null
+        : expectedBlockedUpdate
+          ? blockedByCvLac && !hasEvidence && detailAfterText === textBefore
+          : hasEvidence && textAfter !== textBefore,
+      plan.evidence === null && !expectedBlockedUpdate
+        ? 'sin verificación: CvLAC no expone el campo editado en lista ni ficha'
+        : expectedBlockedUpdate
+          ? blockedByCvLac && !hasEvidence && detailAfterText === textBefore
+            ? `CvLAC rechazó la edición y conservó el valor anterior`
+            : `no confirmé el rechazo de CvLAC por campo no modificable o el registro cambió: ${textAfter.slice(0, 300)}`
+        : hasEvidence
+          ? textAfter === textBefore
+            ? `"${evidenceName}=${evidenceValue}" está presente pero la ficha no cambió`
+            : `"${evidenceName}=${evidenceValue}" quedó guardado`
+          : `"${evidenceName}=${evidenceValue}" no aparece en el campo esperado: ${textAfter.slice(0, 300)}`,
       { textBefore: textBefore.slice(0, 600), textAfter: textAfter.slice(0, 600) }
     );
   } finally {
@@ -746,28 +789,34 @@ async function runProfile(client) {
       areaDrop
     );
 
-    // 7. the profile text, written and read back
-    const textWritten = await step(section, 'escribir perfil', () =>
-      call(client, 'update_profile', { description: TEST_TEXT })
-    );
-    record(
-      section,
-      'escribir perfil',
-      textWritten?.status === 'unverified' ? null : textWritten?.status === 'ok',
-      textWritten?.message ?? textWritten?.raw ?? 'sin respuesta',
-      textWritten
-    );
+    // CvLAC rejects an empty profile, so there is no cleanup path when the
+    // account starts blank. Keep that real account unchanged and skip only
+    // this irreversible subtest; non-empty descriptions are restored below.
+    if (!snapshot.description.trim()) {
+      record(section, 'perfil de texto', null, 'omitido: CvLAC no permite restaurar un perfil vacío');
+    } else {
+      const textWritten = await step(section, 'escribir perfil', () =>
+        call(client, 'update_profile', { description: TEST_TEXT })
+      );
+      record(
+        section,
+        'escribir perfil',
+        textWritten?.status === 'unverified' ? null : textWritten?.status === 'ok',
+        textWritten?.message ?? textWritten?.raw ?? 'sin respuesta',
+        textWritten
+      );
 
-    const afterText = await step(section, 'verificar perfil', () => call(client, 'read_profile', {}));
-    record(
-      section,
-      'verificar perfil',
-      (afterText?.description ?? '').includes(TAG),
-      (afterText?.description ?? '').includes(TAG)
-        ? `${afterText.description.length} caracteres guardados`
-        : `el texto no quedó: "${(afterText?.description ?? '').slice(0, 120)}"`,
-      afterText
-    );
+      const afterText = await step(section, 'verificar perfil', () => call(client, 'read_profile', {}));
+      record(
+        section,
+        'verificar perfil',
+        (afterText?.description ?? '').includes(TAG),
+        (afterText?.description ?? '').includes(TAG)
+          ? `${afterText.description.length} caracteres guardados`
+          : `el texto no quedó: "${(afterText?.description ?? '').slice(0, 120)}"`,
+        afterText
+      );
+    }
   } finally {
     // 7. delete + restore. Not back to the snapshot: a previous run's leftovers
     // are rubbish, not state, and restoring them is how this suite kept its own

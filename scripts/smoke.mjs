@@ -83,7 +83,13 @@ await check('the server speaks MCP over stdio', async () => {
     command: process.execPath,
     args: [ENTRY],
     // A blank path, so a .env on the CI machine cannot change the outcome.
-    env: { ...process.env, CVLAC_ENV_FILE: join(ROOT, 'no-such.env') },
+    env: {
+      ...process.env,
+      CVLAC_ENV_FILE: join(ROOT, 'no-such.env'),
+      // A developer may already have a valid session; the credentials smoke
+      // must still exercise the missing-credentials path deterministically.
+      CVLAC_SESSION_PATH: join(ROOT, 'no-such-session.json'),
+    },
     stderr: 'ignore',
   });
   client = new Client({ name: 'cvlac-smoke', version: '0' });

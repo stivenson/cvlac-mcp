@@ -142,4 +142,29 @@ describe('registro de productos CvLAC', () => {
     expect(await page.locator('[name="txt_nme_comercial"]').inputValue()).toBe('Producto X');
     expect(await page.locator('[name="tpo_prod_tiene"]').isChecked()).toBe(true);
   });
+
+  it('fills the visible technical field when CvLAC renders a hidden duplicate first', async () => {
+    await page.setContent(`<form>
+      <input name="txt_nme_prod">
+      <select name="nro_ano_presenta"><option value="2024">2024</option></select>
+      <select name="nro_mes_presenta"><option value="3">Marzo</option></select>
+      <select name="cod_proyecto"><option value="10">Proyecto</option></select>
+      <input type="hidden" name="nro_paginas" value="2">
+      <input name="nro_paginas" value="2">
+      <input type="radio" name="tpo_prod_tiene" value="N">
+    </form>`);
+
+    const r = report();
+    await fillTecnica(TECNICA_KINDS.informesTecnicos, page, {
+      title: 'Informe técnico de prueba',
+      year: '2024',
+      month: '3',
+      paginas: '3',
+      proyectoId: '10',
+    }, r);
+
+    expect(r.blockers ?? []).toEqual([]);
+    expect(await page.locator('input[type="hidden"][name="nro_paginas"]').inputValue()).toBe('2');
+    expect(await page.locator('input:not([type="hidden"])[name="nro_paginas"]').inputValue()).toBe('3');
+  });
 });

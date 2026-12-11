@@ -105,6 +105,7 @@ export const eventoSchema = z.object({
   ambito: z.enum(['N', 'I', 'R']).optional(),
   rol: z.enum(['PO', 'PM', 'OR', 'AS']).optional(),
   institution: z.string().optional(),
+  institucionId: z.string().optional(),
   resumen: z.string().optional(),
 });
 
