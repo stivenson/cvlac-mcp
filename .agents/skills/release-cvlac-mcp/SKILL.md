@@ -26,8 +26,12 @@ Use this skill from the `cvlac-mcp` repository. Keep a package release, a Glama 
 
 ## Glama
 
-- For a directory entry or badge, confirm the server is indexed and its score exists. Use the Glama listing's sync control if the GitHub source is stale; Glama also syncs periodically.
-- A Glama container release is separate from npm and GitHub releases. If one is requested or required, confirm maintainer access, configure the server's Dockerfile/build spec and environment-variable schema in Glama, deploy a build test, verify it starts and answers MCP introspection, then create and verify the Glama release and score.
+- For a directory entry or badge, confirm the server is indexed and its score exists. Use Admin → Repository → Sync when the source is stale; Glama also syncs periodically. Sync refreshes the indexed source, but does not itself publish a Glama release.
+- After syncing, verify Admin → Repository shows the intended `Last known commit`. A Glama release may still point to an older build; inspect Admin → Releases and the build test attached to the latest release.
+- A Glama container release is separate from npm and GitHub releases. If one is requested or required, confirm maintainer access; in Admin → Dockerfile check the base image, Node version, build steps, start command and environment-variable schema against root `glama.json`. Leave `pinnedCommit` empty for latest default-branch head, or set it to the intended full SHA.
+- Run **Build** first (test only). In its logs, verify the checked-out SHA, `package.json` version and MCP `serverInfo.version`; require a successful build and MCP introspection before publishing. Create the release from that successful build, then confirm Admin → Releases marks it latest and links it to the verified build.
+- Glama release labels can advance independently of the npm package version. Align the code by its commit and the version returned in MCP introspection, not by deleting older labels. Preserve previous Glama releases as history; do not delete one just to make its number match npm.
+- Do not assume Auto-Release will publish immediately after a sync. Check the release list; automatic releases depend on GitHub releases or, without them, a deployed server and Glama's default-branch build schedule.
 - Do not create a Glama release merely to satisfy the awesome-mcp-servers badge when a valid quality score is already present.
 
 ## Update the awesome-mcp-servers PR

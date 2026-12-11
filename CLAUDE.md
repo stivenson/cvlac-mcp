@@ -144,3 +144,11 @@ opciones seleccionadas en vez de confiar en el `forma_onsubmit()` de la página.
 - Comprueba la cuenta con `npm whoami`. Si la sesión ya está autenticada, prueba `npm publish` sin `--otp`: puede publicar sin pedir un código. No añadas OTP preventivamente.
 - Solo si npm responde `EOTP`, hace falta introducir un código 2FA para ese intento. No pidas al usuario que comparta el código por chat; debe ingresarlo localmente. Un `401` requiere autenticar la sesión.
 - Después de publicar, verifica con `npm view cvlac-mcp@<version> version dist.tarball`. Si el registro todavía devuelve 404 o muestra la versión previa, espera un par de minutos y repite; no incrementes la versión por retraso de propagación.
+
+## Sync y releases de Glama
+
+- `Admin → Repository → Sync` actualiza el snapshot del repo, pero no publica un release de Glama. Comprueba que `Last known commit` sea el SHA esperado y revisa por separado `Admin → Releases`.
+- Antes de publicar, contrasta en `Admin → Dockerfile` el build spec y el esquema de variables con `glama.json`. Deja `pinnedCommit` vacío para compilar el último commit de la rama por defecto, o fija el SHA previsto.
+- Ejecuta **Build** primero. En el resultado verifica el SHA del checkout, la versión de `package.json` y `serverInfo.version` de la introspección MCP. Publica solo desde un build exitoso y confirma que el release nuevo apunta a ese build.
+- El número de release de Glama puede diferir del número npm. Alinea el código comprobando el commit y `serverInfo.version`; conserva releases anteriores como historial y no borres una solo para empatar números.
+- No des por hecho que Sync genera un release inmediato: confirma el resultado en `Admin → Releases`; Auto-Release depende de un GitHub release o, sin ellos, del calendario de builds de la rama por defecto si hay un deployment.

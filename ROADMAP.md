@@ -120,7 +120,7 @@ El repo **ya está público**. Queda lo que sigue pendiente de todos modos.
 
 ## Historial
 
-- **2026-12-10 (preparación 1.0.7)** — Actualizados MCP SDK y Zod con el lockfile completo; `npm audit --omit=dev` queda sin vulnerabilidades. El detalle ahora interpreta layouts antiguos y el aviso modal de campos bloqueados de CvLAC; la E2E verifica la respuesta concreta y conserva el registro anterior. Corregidas además selecciones ambiguas de institución y campos duplicados ocultos. Verificado con 605 pruebas, build, smoke y E2E CRUD real; `formacionComple` se omitió porque el catálogo de CvLAC no ofrecía un programa elegible.
+- **2026-12-11 (npm 1.0.7 y Glama alineado)** — Publicado `cvlac-mcp@1.0.7` tras actualizar MCP SDK y Zod; `npm audit --omit=dev` queda sin vulnerabilidades. Verificado con 608 pruebas, build, smoke y E2E CRUD real; `formacionComple` se omitió porque el catálogo de CvLAC no ofrecía un programa elegible. En Glama, Sync dejó `4ee0dc6` como último commit; el build test compiló `1.0.7` y respondió `serverInfo.version=1.0.7`. Se publicó Glama release `1.0.9` desde ese build y se conservó `1.0.8` como historial: sus logs mostraban el commit viejo `3efc0c0` y `serverInfo.version=1.0.6`. Los números de release de Glama pueden diferir de la versión npm; validar siempre SHA y versión MCP.
 
 - **2026-09-29 (hardening de seguridad)** — Navegación autenticada limitada a HTTPS y al origen de
   CvLAC; `inspect_form` rechaza destinos externos, enlaces de acción y valores sensibles; `sync` queda
