@@ -10,6 +10,7 @@
 <p align="center"><b>Actualiza tu CvLAC conversando con tu asistente de IA, sin llenar formularios a mano.</b></p>
 
 <p align="center">
+  <a href="https://glama.ai/mcp/servers/stivenson/cvlac-mcp"><img src="https://glama.ai/mcp/servers/stivenson/cvlac-mcp/badges/score.svg" alt="stivenson/cvlac-mcp MCP server"></a>
   <a href="https://www.npmjs.com/package/cvlac-mcp"><img src="https://img.shields.io/npm/v/cvlac-mcp?style=flat&logo=npm&logoColor=white&label=npm&color=CB3837" alt="npm"></a>
   <a href="https://github.com/stivenson/cvlac-mcp/actions/workflows/smoke.yml"><img src="https://github.com/stivenson/cvlac-mcp/actions/workflows/smoke.yml/badge.svg" alt="Pruebas en Windows, macOS y Linux"></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20-339933?style=flat&logo=node.js&logoColor=white" alt="Node 20+">
